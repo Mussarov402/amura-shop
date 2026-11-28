@@ -32,11 +32,12 @@ bp = Blueprint("kpi", __name__)
 KEY = "kpi_conf"
 LOW_MARGIN = 8.0                   # маржа месяца ниже — подозрение на ошибку себестоимости (окт 5,5 %)
 HIST = 6                           # месяцев в истории
-SCHEMES = ("pct", "steps", "none")
+SCHEMES = ("pct", "steps", "levels", "none")
+WORKDAYS = [0, 1, 2, 3, 4, 5]       # рабочие дни по умолчанию: пн–сб, выходной вс (у сотрудника — своя настройка)
 MARK_STATES = ("Подтвержден", "Собран")
 SNAP = "kpi_snap:"                # снимок фактов месяца в настройках системы
 FRESH = 600                        # текущий месяц пересчитывается в фоне раз в 10 минут
-CALC = 3                           # версия расчёта: изменилась — все снимки (и история) пересчитываются
+CALC = 4                           # версия расчёта: изменилась — все снимки (и история) пересчитываются
 WORKERS = 4                        # параллельных запросов к МойСклад при расчёте   # «провёл заказ» в системе AMURA
 
 # Черновик по слову владельца (26.11): Руфина, в МойСклад пока работает под «Mussarov 2-й» (admin2); схема ещё выбирается —
@@ -162,11 +163,31 @@ def set_emp(eid, b):
                 continue
             st.append({"at": _num(s.get("at"), "Порог %", 0, 1000), "sum": _num(s.get("sum"), "Сумма ступени")})
         e["steps"] = sorted(st, key=lambda s: s["at"])
+    if "planBy" in b:
+        if b["planBy"] not in ("vp", "rev"):
+            raise ValueError("План: по ВП или по выручке")
+        e["planBy"] = b["planBy"]
+    if "scope" in b:
+        if b["scope"] not in ("own", "company"):
+            raise ValueError("Охват: личные продажи или вся компания")
+        e["scope"] = b["scope"]
+    if "levels" in b:
+        lv = []
+        for x in b["levels"] or []:
+            if str(x.get("from", "")).strip() == "" and str(x.get("pct", "")).strip() == "":
+                continue
+            lv.append({"from": _num(x.get("from"), "Уровень: от"), "pct": _num(x.get("pct"), "Уровень: %", 0, 100)})
+        e["levels"] = sorted(lv, key=lambda x: x["from"])
+    if "workdays" in b:
+        wd = sorted({int(x) for x in b["workdays"] or [] if str(x).isdigit() and 0 <= int(x) <= 6})
+        if not wd:
+            raise ValueError("Отметьте хотя бы один рабочий день")
+        e["workdays"] = wd
     if "plan" in b:
         m = str(b.get("month") or month_key(_now()))
         if len(m) != 7 or m[4] != "-":
             raise ValueError("Месяц: ГГГГ-ММ")
-        p = _num(b["plan"], "План ВП")
+        p = _num(b["plan"], "План")
         e.setdefault("plans", {})
         if p:
             e["plans"][m] = p
@@ -189,9 +210,10 @@ def plan_for(e, m):
     return ps[max(prev)] if prev else 0
 
 
-def bonus(e, vp_paid, plan):
-    """→ (бонус, пояснение)."""
+def bonus(e, vp_paid, plan, fact=None, level_fact=None):
+    """→ (бонус, пояснение). vp_paid — ВП с оплаченного (база бонуса); fact — факт по метрике плана (выручка или ВП)."""
     s = (e or {}).get("scheme") or "none"
+    fact = vp_paid if fact is None else fact
     if s == "pct":
         base, pct = e.get("base") or 0, e.get("pct") or 0
         over = max(0, vp_paid - base)
@@ -199,13 +221,32 @@ def bonus(e, vp_paid, plan):
     if s == "steps":
         if not plan:
             return 0, "ступени к плану — план не задан"
-        done = vp_paid / plan * 100
+        done = fact / plan * 100
         got = [st for st in e.get("steps") or [] if done >= st["at"]]
         if not got:
             return 0, f"ступени к плану — выполнено {done:.0f} %, первая ступень не достигнута"
         st = got[-1]
         return round(st["sum"]), f"ступень {_fmt_pct(st['at'])} плана → {_fmt(st['sum'])} ₸"
+    if s == "levels":
+        lv = level_info(e, fact if level_fact is None else level_fact, vp_paid)
+        if not lv["cur"]:
+            return 0, "уровни — первый уровень не достигнут"
+        return lv["bonus"], f"уровень от {_fmt(lv['cur']['from'])} ₸ → {_fmt_pct(lv['cur']['pct'])} от оплаченной ВП"
     return 0, "оклад без бонуса"
+
+
+def level_info(e, fact, vp_paid):
+    """Схема «Уровни»: достигнутый уровень (Y % ко всей оплаченной ВП месяца), до следующего — сколько осталось и каким
+    станет бонус (оплаченная ВП растёт пропорционально метрике — оценка)."""
+    lv = sorted((e or {}).get("levels") or [], key=lambda x: x["from"])
+    cur = next((x for x in reversed(lv) if fact >= x["from"]), None)
+    nxt = next((x for x in lv if fact < x["from"]), None)
+    out = {"cur": cur, "next": nxt, "bonus": round(vp_paid * cur["pct"] / 100) if cur else 0, "left": None, "nextBonus": None}
+    if nxt:
+        out["left"] = round(nxt["from"] - fact)
+        grow = nxt["from"] / fact if fact > 0 else 1
+        out["nextBonus"] = round(vp_paid * grow * nxt["pct"] / 100)
+    return out
 
 
 def _fmt(v):
@@ -450,6 +491,10 @@ def compute(m, c=None):
         for d in ds:                                                       # ВП по дням — для недельного ориентира
             byday[str(d.get("day") or 0)] = byday.get(str(d.get("day") or 0), 0) + d["sum"] - costs[d["id"]]["cost"]
         f["byday"] = {k: round(v) for k, v in byday.items()}
+        byrev = {}
+        for d in ds:
+            byrev[str(d.get("day") or 0)] = byrev.get(str(d.get("day") or 0), 0) + d["sum"]
+        f["bydayRev"] = {k: round(v) for k, v in byrev.items()}
         if e.get("msExtra"):                                              # сверка: наш расчёт по логину МС = отчёт МС?
             ours = [d for d in check_docs if d["owner"] == e["msExtra"]]
             o_rev = sum(d["sum"] for d in ours)
@@ -458,8 +503,14 @@ def compute(m, c=None):
             f["check"] = {"login": e.get("msExtraName") or "", "msVp": round(r["vp"]), "msSell": round(r["sell"]),
                           "ourVp": round(o_vp), "ourSell": round(o_rev)}
         emps[k] = f
+    crev = {}
+    for d in docs:                                                         # компания: выручка по дням и оплаченная доля
+        crev[str(d.get("day") or 0)] = crev.get(str(d.get("day") or 0), 0) + d["sum"]
+    comp = _company(prof)
+    comp.update(bydayRev={k: round(v) for k, v in crev.items()}, docSum=round(sum(d["sum"] for d in docs)),
+                docPaid=round(sum(d["paid"] for d in docs)))
     snap = {"month": m, "at": time.time(), "secs": round(time.time() - t0, 1), "sig": _sig(c),
-            "company": _company(prof), "emps": emps}
+            "company": comp, "emps": emps}
     with inbox.db() as d:
         inbox.set_setting(d, SNAP + m, json.dumps(snap, ensure_ascii=False))
     print(f"KPI: {m} посчитан за {snap['secs']} с, документов {len(todo)}", flush=True)
@@ -560,7 +611,26 @@ def week(plan, byday, m, now):
             "pct": round(done / need * 100, 1) if need else None, "ahead": round(ahead)}
 
 
-def card(eid, e, m, f, now=None):
+def today(plan, byday, m, now, workdays=None):
+    """Дневной ориентир: (план − факт на начало дня) / оставшиеся рабочие дни месяца, включая сегодня."""
+    if not plan or m != month_key(now):
+        return None
+    _, _, days = _month_bounds(m)
+    wd = set(workdays or WORKDAYS)
+    v = {int(k): x for k, x in (byday or {}).items() if str(k).isdigit()}
+    d0 = now.day
+    before = sum(x for k, x in v.items() if 0 < k < d0)
+    done = v.get(d0, 0)
+    first = now.replace(day=1)
+    left = [d for d in range(d0, days + 1) if (first.weekday() + d - 1) % 7 in wd]
+    if now.weekday() not in wd:
+        return {"off": True, "done": round(done), "need": 0, "pct": None, "left": len(left)}
+    need = max(0, plan - before) / len(left) if left else max(0, plan - before)
+    return {"off": False, "need": round(need), "done": round(done), "pct": round(done / need * 100, 1) if need else None,
+            "left": len(left)}
+
+
+def card(eid, e, m, f, now=None, comp=None):
     now = now or _now()
     _, _, days = _month_bounds(m)
     cur = m == month_key(now)
@@ -570,23 +640,41 @@ def card(eid, e, m, f, now=None):
     vp = rev - cost
     share = max(0.0, min(1.0, paid / rev)) if rev else 0.0
     vp_paid = vp * share
+    plan_by, scope = e.get("planBy") or "vp", e.get("scope") or "own"
+    comp = comp or {}
+    if scope == "company":                                                # охват — вся компания (итоги МС за месяц)
+        c_share = max(0.0, min(1.0, (comp.get("docPaid") or 0) / comp["docSum"])) if comp.get("docSum") else 0.0
+        c_vp, c_rev = comp.get("vp") or 0, comp.get("revenue") or 0
+        base_vp = c_vp * c_share
+        fact = c_rev if plan_by == "rev" else c_vp
+        c_m = c_vp / c_rev if c_rev else 0
+        byday = {k: (x if plan_by == "rev" else x * c_m) for k, x in (comp.get("bydayRev") or {}).items()}
+    else:
+        base_vp = vp_paid
+        fact = rev if plan_by == "rev" else vp
+        byday = f.get("bydayRev") if plan_by == "rev" else f.get("byday")
     plan = plan_for(e, m)
-    forecast = vp / day * days if cur and day else vp
+    forecast = fact / day * days if cur and day else fact
     margin = round(vp / rev * 100, 1) if rev else 0
-    b, how = bonus(e, vp_paid, plan)
+    b, how = bonus(e, base_vp, plan, fact if plan_by == "rev" or scope == "company" else base_vp, level_fact=fact)
     draft = bool(e.get("draft"))
     b_shown = 0 if draft else b
     salary = e.get("salary") or 0
+    lv = level_info(e, fact, base_vp) if (e.get("scheme") == "levels" and e.get("levels")) else None
+    if lv and draft:
+        lv = {**lv, "draft": True}
     return {"id": eid, "name": e.get("name") or "", "chat": e.get("chat") or "", "msExtraName": e.get("msExtraName") or "",
-            "month": m, "plan": plan, "vp": round(vp), "pct": round(vp / plan * 100, 1) if plan else None,
+            "month": m, "plan": plan, "planBy": plan_by, "scope": scope, "fact": round(fact), "vp": round(vp),
+            "pct": round(fact / plan * 100, 1) if plan else None,
             "forecast": round(forecast), "forecastPct": round(forecast / plan * 100, 1) if plan else None,
             "revenue": round(rev), "cost": round(cost), "noCost": f["miss"], "margin": margin,
             "lowMargin": bool(rev) and margin < LOW_MARGIN, "count": f["count"], "fromSystem": f["fromSystem"],
             "paid": round(paid), "debt": round(rev - paid), "nPaid": f["nPaid"],
-            "vpPaid": round(vp_paid), "salary": salary, "bonus": b_shown, "bonusCalc": b, "bonusHow": how,
-            "total": salary + b_shown, "scheme": e.get("scheme") or "", "draft": draft, "day": day, "days": days,
-            "pending": f is EMPTY, "missNames": f.get("missNames") or [], "est": f.get("est") or 0,
-            "check": f.get("check"), "week": week(plan, f.get("byday"), m, now)}
+            "vpPaid": round(vp_paid), "baseVp": round(base_vp), "salary": salary, "bonus": b_shown, "bonusCalc": b,
+            "bonusHow": how, "total": salary + b_shown, "scheme": e.get("scheme") or "", "draft": draft, "day": day,
+            "days": days, "pending": f is EMPTY, "missNames": f.get("missNames") or [], "est": f.get("est") or 0,
+            "check": f.get("check"), "week": week(plan, byday, m, now), "today": today(plan, byday, m, now, e.get("workdays")),
+            "levels": lv}
 
 
 def view(m, only=None, force=False):
@@ -600,7 +688,7 @@ def view(m, only=None, force=False):
     if not s:
         return {**base, "cards": [], "company": None, "at": None}
     emps = s.get("emps") or {}
-    cards = [card(k, e, m, emps.get(k)) for k, e in c["emps"].items() if only is None or k == only]
+    cards = [card(k, e, m, emps.get(k), comp=s.get("company")) for k, e in c["emps"].items() if only is None or k == only]
     at = datetime.fromtimestamp(s["at"], oh.ALMATY).strftime("%d.%m %H:%M")
     return {**base, "cards": cards, "company": s.get("company"), "at": at, "secs": s.get("secs")}
 
@@ -620,8 +708,8 @@ def history(eid, n=HIST):
             if not s:
                 out.append({"month": m, "pending": True})
                 continue
-        x = card(eid, e, m, (s.get("emps") or {}).get(eid))
-        out.append({k: x[k] for k in ("month", "plan", "vp", "pct", "vpPaid", "bonus", "bonusCalc", "revenue", "margin",
+        x = card(eid, e, m, (s.get("emps") or {}).get(eid), comp=s.get("company"))
+        out.append({k: x[k] for k in ("month", "plan", "vp", "fact", "planBy", "pct", "vpPaid", "bonus", "bonusCalc", "revenue", "margin",
                                       "lowMargin", "debt", "draft", "count")})
     return out, pending
 
@@ -681,7 +769,7 @@ def _own(me, c):
 
 
 STAFF_KEYS = ("id", "name", "month", "plan", "vp", "pct", "forecast", "forecastPct", "vpPaid", "bonus", "bonusCalc", "bonusHow",
-              "draft", "day", "days", "pending", "week")
+              "draft", "day", "days", "pending", "week", "today", "levels", "planBy", "scope", "fact")
 
 
 def _team():
