@@ -301,6 +301,47 @@ class Kpi(unittest.TestCase):
         self.me = {"role": "staff", "perms": ["orders", "kpi"], "name": "Руфина", "chat": RUF}
         self.assertIn("week", self.get("/admin/api/kpi")[1]["cards"][0])
 
+    def test_today_target_workdays(self):
+        """Сегодня нужно = (план − факт на начало дня) / оставшиеся рабочие дни (пн–сб по умолчанию), включая сегодня."""
+        now = datetime(2026, 11, 26, 12, 0, tzinfo=oh.ALMATY)             # четверг; осталось 26,27,28,30 (29 — вс)
+        t = kpi.today(100_000, {"3": 20_000, "26": 5_000}, "2026-11", now)
+        self.assertEqual((t["off"], t["left"], t["need"], t["done"]), (False, 4, 20_000, 5_000))
+        t = kpi.today(100_000, {}, "2026-11", now, workdays=[0, 1, 2, 3, 4])   # пн–пт: 26,27,30
+        self.assertEqual((t["left"], t["need"]), (3, round(100_000 / 3)))
+        t = kpi.today(100_000, {}, "2026-11", datetime(2026, 11, 29, 12, 0, tzinfo=oh.ALMATY))   # воскресенье
+        self.assertTrue(t["off"])
+        self.assertIsNone(kpi.today(0, {}, "2026-11", now))
+
+    def test_levels(self):
+        e = {"scheme": "levels", "levels": [{"from": 70_000_000, "pct": 2}, {"from": 50_000_000, "pct": 1}]}
+        lv = kpi.level_info(e, 66_800_000, 5_000_000)
+        self.assertEqual((lv["cur"]["from"], lv["bonus"], lv["next"]["from"], lv["left"]), (50_000_000, 50_000, 70_000_000, 3_200_000))
+        self.assertEqual(lv["nextBonus"], round(5_000_000 * 70 / 66.8 * 2 / 100))
+        self.assertEqual(kpi.bonus(e, 5_000_000, 0, 40_000_000)[0], 0)                       # ниже первого уровня — 0
+        self.assertEqual(kpi.bonus(e, 5_000_000, 0, 80_000_000)[0], 100_000)                 # 2 % ко всей оплаченной ВП
+
+    def test_plan_by_revenue_and_company_scope(self):
+        self.link(month="2026-11", plan="400000", planBy="rev", scheme="levels",
+                  levels=[{"from": "150000", "pct": "10"}, {"from": "", "pct": ""}], draft=False)
+        r = self.ruf()
+        self.assertEqual((r["planBy"], r["fact"], r["pct"]), ("rev", 200_000, 50.0))         # выручка Руфины 200 000
+        self.assertEqual(r["bonus"], round(42_500 * 0.10))                                    # 10 % от её оплаченной ВП
+        self.assertEqual(r["levels"]["cur"]["from"], 150_000)
+        self.link(scope="company", planBy="rev", plan="1000000", month="2026-11")
+        r = self.ruf()
+        self.assertEqual((r["scope"], r["fact"]), ("company", 400_000))                       # выручка компании из МС
+        # база бонуса — ВП компании (МС) × оплаченная доля всех документов
+        paid_share = (100_000 + 50_000 + 40_000 + 70_000 + 0 + 20_000) / (100_000 + 50_000 + 40_000 + 70_000 + 30_000 + 20_000)
+        self.assertEqual(r["baseVp"], round((15_000 + 110_000 - self.ms_cost) * paid_share))
+        self.assertEqual(self.put({"id": "ruf", "planBy": "x"})[0], 400)
+        self.assertEqual(self.put({"id": "ruf", "scope": "x"})[0], 400)
+        self.assertEqual(self.put({"id": "ruf", "workdays": []})[0], 400)
+        self.assertEqual(self.put({"id": "ruf", "levels": [{"from": "1", "pct": "200"}]})[0], 400)
+        self.me = {"role": "staff", "perms": ["orders", "kpi"], "name": "Руфина", "chat": RUF}
+        c = self.get("/admin/api/kpi")[1]["cards"][0]
+        self.assertIn("levels", c)
+        self.assertIn("today", c)
+
 
 if __name__ == "__main__":
     unittest.main()
