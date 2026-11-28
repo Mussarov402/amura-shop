@@ -527,10 +527,69 @@ def tier_of(item, qty):
     return "opt"
 
 
+_panel_extra = {}            # id → (время, товар): товары МойСклад вне живого каталога (давно без остатка, минус) — для заказов из системы
+
+
+def ms_item(r, qty=None):
+    """Строка товара МойСклад (product или строка /entity/assortment) → товар как в живом каталоге (цены опт/от 10/короб/розница)."""
+    import pricefx
+    bq = max([int(p.get("quantity", 0)) for p in (r.get("packs") or []) if p.get("quantity", 0) > 1] or [0])
+    opt, mid, box, _, fx = pricefx.tiers(r, _cur_safe(), (PRICE_OPT, PRICE_MID, PRICE_BOX), bq)
+    if qty is None:
+        qty = r.get("quantity", r.get("stock", 0))
+    return {"id": r["id"], "name": r.get("name", ""), "brand": _brand(r), "code": r.get("code", ""), "article": r.get("article", ""),
+            "barcode": _barcode(r), "qty": int(qty or 0), "opt": opt, "mid": mid, "box": box, "boxQty": bq,
+            "rtl": _price(r, PRICE_RTL), **({"fx": fx} if fx else {}), "img": None}
+
+
+def panel_search(q, limit=30):
+    """Поиск по ВСЕМ товарам МойСклад (кроме архивных) — название, код, артикул, штрихкод; с остатком 0 и в минусе.
+    Только для заказов из системы AMURA: сайты по-прежнему показывают только наличие."""
+    rows = ms("GET", "/entity/assortment", params={"search": q, "filter": "archived=false;type=product", "limit": limit},
+              timeout=15).get("rows", [])
+    now, out = time.time(), []
+    for r in rows:
+        if r.get("code") == LOADER_CODE or (r.get("meta") or {}).get("type") != "product":
+            continue
+        it = ms_item(r)
+        _panel_extra[it["id"]] = (now, it)
+        out.append(it)
+    for k in [k for k, v in _panel_extra.items() if now - v[0] > 3600]:
+        _panel_extra.pop(k, None)
+    return out
+
+
+def panel_item(pid):
+    """Товар для заказа из системы, если его нет в живом каталоге: из найденных поиском или прямо из МойСклад."""
+    hit = _panel_extra.get(pid)
+    if hit and time.time() - hit[0] < 3600:
+        return hit[1]
+    if not re.fullmatch(r"[0-9a-f-]{36}", str(pid or "")):
+        return None
+    try:
+        r = ms("GET", f"/entity/product/{pid}", timeout=15)
+    except Exception as e:
+        print("Товар для заказа не получен:", str(e)[:150], flush=True)
+        return None
+    if r.get("archived"):
+        return None
+    try:
+        st = ms("GET", "/report/stock/all/current", params={"stockType": "freeStock", "filter": f"assortmentId={pid}"}, timeout=12)
+        rows = st if isinstance(st, list) else st.get("rows", [])
+        qty = (rows[0].get("freeStock", rows[0].get("stock", 0)) if rows else 0)
+    except Exception:
+        qty = 0
+    it = ms_item(r, qty)
+    _panel_extra[pid] = (time.time(), it)
+    return it
+
+
 def panel_catalog():
-    """Для заказов из системы AMURA: товары в наличии, скрытые и те, которых нет в наличии (остаток ≤ 0)."""
+    """Для заказов из системы AMURA: товары в наличии, скрытые, без остатка — и найденные поиском по всему МойСклад."""
     data = live(max_age=60)
-    return {i["id"]: i for i in (data.get("outItems") or []) + (data.get("hiddenItems") or []) + data["items"]}
+    out = {k: v[1] for k, v in _panel_extra.items()}
+    out.update({i["id"]: i for i in (data.get("outItems") or []) + (data.get("hiddenItems") or []) + data["items"]})
+    return out
 
 
 _live_lock = threading.Lock()
@@ -1296,6 +1355,8 @@ def order_core(d, key, ip, me, source="с сайта", panel=False, paid=None):
             return dict(ok=False, error="Не хватает товара — " + "; ".join(short), short=True), 409
     for p in ([] if paid else (d.get("items") or [])[:1000 if panel else 200]):
         item = cat.get(str(p.get("id")))
+        if not item and panel:                                      # из системы: товар без остатка вне каталога — из МойСклад
+            item = panel_item(str(p.get("id")))
         qty = int(p.get("qty") or 0)
         if not item or qty <= 0:
             continue

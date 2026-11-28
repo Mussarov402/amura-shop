@@ -1608,12 +1608,18 @@ def order_search():
     q = request.args.get("q", "").strip().lower()
     if len(q) < 2:
         return jsonify(ok=True, items=[])
-    shown, _ = _all_items()
+    shown, hid = _all_items()
     v = oh._cache.get("live")
     gone = (v[1].get("outItems") if v else None) or []          # нет в наличии — тоже находятся и добавляются
-    out = smart_find(shown + gone, q, 30)
-    return jsonify(ok=True, items=[{"type": "product", "id": i["id"], "name": i["name"], "qty": i["qty"], "price": oh.unit_price(i, 1, True),
-                                    "img": oh.img_url(i.get("img"))} for i in out])
+    out = smart_find(shown + hid + gone, q, 30)
+    seen = {i["id"] for i in out}
+    try:                                                         # плюс ВСЕ товары МойСклад: давно без остатка и в минусе (архив — нет)
+        out += [i for i in oh.panel_search(q) if i["id"] not in seen]
+    except Exception as e:
+        print("Поиск по всем товарам МойСклад:", str(e)[:150], flush=True)
+    out.sort(key=lambda i: i.get("qty", 0) <= 0)                 # сначала в наличии (порядок внутри — как нашёл поиск)
+    return jsonify(ok=True, items=[{"type": "product", "id": i["id"], "name": i["name"], "code": i.get("code", ""), "qty": i.get("qty", 0),
+                                    "price": oh.unit_price(i, 1, True), "img": oh.img_url(i.get("img"))} for i in out[:40]])
 
 
 @bp.put("/admin/api/orders/<number>")
