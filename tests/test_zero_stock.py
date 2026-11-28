@@ -63,11 +63,63 @@ class ZeroStock(unittest.TestCase):
         self.assertNotIn(OUT["id"], json.dumps(oh.view_items(oh._cache["live"][1]["items"], True)))
 
     def test_search_finds_out_of_stock(self):
+        self.patch(oh, "panel_search", lambda q, limit=30: [])
         self.patch(admin, "who", lambda: {"role": "owner", "perms": [], "name": "В"})
         app = Flask(__name__)
         app.register_blueprint(admin.bp)
         r = json.loads(app.test_client().get("/admin/api/orders-search?q=anua").data)
         self.assertEqual({i["name"]: i["qty"] for i in r["items"]}, {"Крем": 3, "Тонер Anua": 0})
+
+    def test_search_all_ms_goods_negative_and_order(self):
+        """Поиск по ВСЕМ товарам МойСклад (минус и давно без остатка), сначала в наличии; такой товар добавляется в заказ
+        из системы без резерва; сайт его не видит."""
+        NEG = "c" * 8 + "-cccc-cccc-cccc-" + "c" * 12
+        row = {"id": NEG, "meta": {"type": "product"}, "name": "Сыворотка Anua (минус)", "code": "003", "article": "A3",
+               "quantity": -2, "stock": -2, "salePrices": [{"value": 700000, "priceType": {"name": oh.PRICE_OPT}}]}
+        calls = []
+
+        def ms(method, path, params=None, **kw):
+            calls.append((method, path, params))
+            assert method == "GET"
+            if path == "/entity/assortment":
+                self.assertIn("archived=false", params["filter"])                 # архивные — нет
+                return {"rows": [row, {**row, "id": IN["id"], "name": "Крем", "quantity": 3}]}
+            raise AssertionError(path)
+        self.patch(oh, "ms", ms)
+        self.patch(oh, "_cur_safe", lambda: {})
+        oh._panel_extra.clear()
+        self.addCleanup(oh._panel_extra.clear)
+        self.patch(admin, "who", lambda: {"role": "owner", "perms": [], "name": "В"})
+        app = Flask(__name__)
+        app.register_blueprint(admin.bp)
+        r = json.loads(app.test_client().get("/admin/api/orders-search?q=anua").data)
+        self.assertEqual([(i["name"], i["qty"]) for i in r["items"]], [("Крем", 3), ("Тонер Anua", 0), ("Сыворотка Anua (минус)", -2)])
+        self.assertEqual(r["items"][2]["price"], 7000)
+        self.assertEqual(r["items"][2]["code"], "003")
+        res, st = self.order(True, [{"id": NEG, "qty": 4}])
+        self.assertEqual(st, 200)
+        p = [p for p in self.posted[-1]["positions"] if NEG in p["assortment"]["meta"]["href"]][0]
+        self.assertEqual((p["quantity"], p["reserve"]), (4, 0))                   # минус — без резерва, заказ не падает
+        res, st = self.order(False, [{"id": NEG, "qty": 1}])                     # сайт такой товар не продаёт
+        self.assertFalse([p for p in (self.posted[-1]["positions"] if st == 200 else []) if NEG in p["assortment"]["meta"]["href"]])
+
+    def test_panel_item_fetched_from_ms_when_not_cached(self):
+        NEW = "d" * 8 + "-dddd-dddd-dddd-" + "d" * 12
+
+        def ms(method, path, params=None, **kw):
+            if path == f"/entity/product/{NEW}":
+                return {"id": NEW, "name": "Давно нет", "code": "009", "salePrices": [{"value": 300000, "priceType": {"name": oh.PRICE_OPT}}]}
+            if path == "/report/stock/all/current":
+                return [{"assortmentId": NEW, "freeStock": 0}]
+            raise AssertionError(path)
+        self.patch(oh, "ms", ms)
+        self.patch(oh, "_cur_safe", lambda: {})
+        oh._panel_extra.clear()
+        self.addCleanup(oh._panel_extra.clear)
+        res, st = self.order(True, [{"id": NEW, "qty": 1}])
+        self.assertEqual(st, 200)
+        p = [p for p in self.posted[-1]["positions"] if NEW in p["assortment"]["meta"]["href"]][0]
+        self.assertEqual((p["quantity"], p["reserve"], p["price"]), (1, 0, 300000))
 
 
 if __name__ == "__main__":
