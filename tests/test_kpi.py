@@ -316,7 +316,14 @@ class Kpi(unittest.TestCase):
         e = {"scheme": "levels", "levels": [{"from": 70_000_000, "pct": 2}, {"from": 50_000_000, "pct": 1}]}
         lv = kpi.level_info(e, 66_800_000, 5_000_000)
         self.assertEqual((lv["cur"]["from"], lv["bonus"], lv["next"]["from"], lv["left"]), (50_000_000, 50_000, 70_000_000, 3_200_000))
-        self.assertEqual(lv["nextBonus"], round(5_000_000 * 70 / 66.8 * 2 / 100))
+        # оценка на пороге: план по ВП — порог × % × оплаченная доля (по умолчанию 1)
+        self.assertEqual(lv["nextBonus"], 70_000_000 * 2 // 100)
+        lv = kpi.level_info(e, 66_800_000, 5_000_000, margin=0.12, share=0.9, by="rev")
+        self.assertEqual([r["est"] for r in lv["table"]], [round(50_000_000 * 0.12 * 0.01 * 0.9), round(70_000_000 * 0.12 * 0.02 * 0.9)])
+        self.assertEqual([r["cur"] for r in lv["table"]], [True, False])
+        st = kpi.staff_levels(lv)
+        self.assertNotIn("pct", json.dumps(st))                                       # сотруднику — без процентов
+        self.assertEqual(st["table"][1]["est"], lv["table"][1]["est"])
         self.assertEqual(kpi.bonus(e, 5_000_000, 0, 40_000_000)[0], 0)                       # ниже первого уровня — 0
         self.assertEqual(kpi.bonus(e, 5_000_000, 0, 80_000_000)[0], 100_000)                 # 2 % ко всей оплаченной ВП
 
@@ -337,10 +344,21 @@ class Kpi(unittest.TestCase):
         self.assertEqual(self.put({"id": "ruf", "scope": "x"})[0], 400)
         self.assertEqual(self.put({"id": "ruf", "workdays": []})[0], 400)
         self.assertEqual(self.put({"id": "ruf", "levels": [{"from": "1", "pct": "200"}]})[0], 400)
+        code, o = self.put({"id": "ruf", "levels": [{"from": "150 000", "pct": "2,5"}]})                 # десятичные с запятой
+        self.assertEqual((code, o["conf"]["emps"]["ruf"]["levels"]), (200, [{"from": 150000, "pct": 2.5}]))
         self.me = {"role": "staff", "perms": ["orders", "kpi"], "name": "Руфина", "chat": RUF}
         c = self.get("/admin/api/kpi")[1]["cards"][0]
-        self.assertIn("levels", c)
         self.assertIn("today", c)
+        self.assertNotIn("pct", json.dumps(c["levels"]))                             # проценты уровней сотруднику не видны
+        self.assertEqual(c["bonusHow"], "по уровням")
+        self.assertEqual(len(c["levels"]["table"]), 1)
+        self.assertEqual(self.put({"id": "ruf", "levels": [{"from": "1", "pct": "2,5"}]})[0], 403)  # (сотрудник не меняет)
+
+    def test_levels_estimate_uses_prev_margin_when_no_sales(self):
+        e = {"scheme": "levels", "planBy": "rev", "levels": [{"from": 1_000_000, "pct": 10}], "plans": {"2026-11": 2_000_000}}
+        c = kpi.card("x", e, "2026-11", None, prev_margin=0.2)                     # продаж ещё нет — маржа прошлого месяца
+        self.assertEqual(c["levels"]["table"][0]["est"], round(1_000_000 * 0.2 * 0.10))
+        self.assertEqual(c["levels"]["nextBonus"], 20_000)
 
 
 if __name__ == "__main__":

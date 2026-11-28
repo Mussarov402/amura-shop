@@ -235,18 +235,31 @@ def bonus(e, vp_paid, plan, fact=None, level_fact=None):
     return 0, "оклад без бонуса"
 
 
-def level_info(e, fact, vp_paid):
+def level_info(e, fact, vp_paid, margin=None, share=None, by="vp"):
     """Схема «Уровни»: достигнутый уровень (Y % ко всей оплаченной ВП месяца), до следующего — сколько осталось и каким
     станет бонус (оплаченная ВП растёт пропорционально метрике — оценка)."""
     lv = sorted((e or {}).get("levels") or [], key=lambda x: x["from"])
     cur = next((x for x in reversed(lv) if fact >= x["from"]), None)
     nxt = next((x for x in lv if fact < x["from"]), None)
     out = {"cur": cur, "next": nxt, "bonus": round(vp_paid * cur["pct"] / 100) if cur else 0, "left": None, "nextBonus": None}
+    # Таблица «выполнишь порог → бонус ≈»: ВП на пороге = порог × маржа (план по выручке) или сам порог (план по ВП),
+    # × % уровня × оплаченная доля. Оценка: итог — по оплаченным продажам.
+    m = margin if margin is not None else (vp_paid / fact if fact else 0)
+    sh = share if share is not None else 1.0
+    out["table"] = [{"from": x["from"], "pct": x["pct"], "cur": x is cur,
+                     "est": round((x["from"] * m if by == "rev" else x["from"]) * x["pct"] / 100 * sh)} for x in lv]
     if nxt:
         out["left"] = round(nxt["from"] - fact)
-        grow = nxt["from"] / fact if fact > 0 else 1
-        out["nextBonus"] = round(vp_paid * grow * nxt["pct"] / 100)
+        out["nextBonus"] = next(r["est"] for r in out["table"] if r["from"] == nxt["from"])
     return out
+
+
+def staff_levels(lv):
+    """Сотруднику — только тенге: пороги, оценки бонуса, остаток до следующего; без процентов."""
+    if not lv:
+        return lv
+    strip = lambda x: {k: v for k, v in x.items() if k != "pct"} if isinstance(x, dict) else x   # noqa: E731
+    return {**{k: strip(v) for k, v in lv.items() if k != "table"}, "table": [strip(r) for r in lv.get("table") or []]}
 
 
 def _fmt(v):
@@ -630,7 +643,7 @@ def today(plan, byday, m, now, workdays=None):
             "left": len(left)}
 
 
-def card(eid, e, m, f, now=None, comp=None):
+def card(eid, e, m, f, now=None, comp=None, prev_margin=None):
     now = now or _now()
     _, _, days = _month_bounds(m)
     cur = m == month_key(now)
@@ -660,7 +673,13 @@ def card(eid, e, m, f, now=None, comp=None):
     draft = bool(e.get("draft"))
     b_shown = 0 if draft else b
     salary = e.get("salary") or 0
-    lv = level_info(e, fact, base_vp) if (e.get("scheme") == "levels" and e.get("levels")) else None
+    if scope == "company":
+        cur_m, cur_share = (c_m, c_share)
+    else:
+        cur_m, cur_share = ((vp / rev) if rev else 0, share)
+    lv_m = cur_m if cur_m > 0 else (prev_margin or 0)                          # месяц только начался — маржа прошлого
+    lv_sh = cur_share if (rev if scope != "company" else comp.get("docSum")) else 1.0
+    lv = level_info(e, fact, base_vp, margin=lv_m, share=lv_sh, by=plan_by) if (e.get("scheme") == "levels" and e.get("levels")) else None
     if lv and draft:
         lv = {**lv, "draft": True}
     return {"id": eid, "name": e.get("name") or "", "chat": e.get("chat") or "", "msExtraName": e.get("msExtraName") or "",
@@ -688,7 +707,17 @@ def view(m, only=None, force=False):
     if not s:
         return {**base, "cards": [], "company": None, "at": None}
     emps = s.get("emps") or {}
-    cards = [card(k, e, m, emps.get(k), comp=s.get("company")) for k, e in c["emps"].items() if only is None or k == only]
+    ps = snapshot(_months_back(m, 2)[1]) or {}
+
+    def prev_m(k, e):
+        """Маржа прошлого месяца — для оценки уровней, пока в этом месяце продаж нет."""
+        if (e.get("scope") or "own") == "company":
+            pc = ps.get("company") or {}
+            return (pc.get("vp") or 0) / pc["revenue"] if pc.get("revenue") else 0
+        pf = (ps.get("emps") or {}).get(k) or {}
+        return (pf.get("rev", 0) - pf.get("cost", 0)) / pf["rev"] if pf.get("rev") else 0
+    cards = [card(k, e, m, emps.get(k), comp=s.get("company"), prev_margin=prev_m(k, e))
+             for k, e in c["emps"].items() if only is None or k == only]
     at = datetime.fromtimestamp(s["at"], oh.ALMATY).strftime("%d.%m %H:%M")
     return {**base, "cards": cards, "company": s.get("company"), "at": at, "secs": s.get("secs")}
 
@@ -797,7 +826,8 @@ def route_get():
         if not eid:
             return jsonify(ok=True, staff=True, ready=True, cards=[], month=m)
         v = view(m, only=eid)
-        v["cards"] = [{k: x[k] for k in STAFF_KEYS} for x in v["cards"]]
+        v["cards"] = [{**{k: x[k] for k in STAFF_KEYS}, "levels": staff_levels(x["levels"]),
+                       "bonusHow": "по уровням" if x["scheme"] == "levels" else x["bonusHow"]} for x in v["cards"]]
         v.pop("company", None)
         return jsonify(ok=True, staff=True, **v)
     v = view(m, force=request.args.get("refresh") == "1")
