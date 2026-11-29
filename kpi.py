@@ -798,7 +798,8 @@ def _own(me, c):
 
 
 STAFF_KEYS = ("id", "name", "month", "plan", "vp", "pct", "forecast", "forecastPct", "vpPaid", "bonus", "bonusCalc", "bonusHow",
-              "draft", "day", "days", "pending", "week", "today", "levels", "planBy", "scope", "fact")
+              "draft", "day", "days", "pending", "week", "today", "levels", "planBy", "scope", "fact",
+              "salary", "total")             # оклад — свой, сотрудник видит (решение владельца 29.11.2026)
 
 
 def _team():

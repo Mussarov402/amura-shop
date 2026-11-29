@@ -1479,7 +1479,8 @@ def smart_find(items, q, limit=30):
     variants = [{t, t.translate(_RU2EN), t.translate(_EN2RU).replace("ё", "е")} for t in toks]
     res = []
     for i in items:
-        hay = (i["name"] + " " + (i.get("brand") or "") + " " + (i.get("code") or "")).lower().replace("ё", "е")
+        hay = (i["name"] + " " + (i.get("brand") or "") + " " + (i.get("code") or "") + " " + (i.get("article") or "") + " "
+               + (i.get("barcode") or "")).lower().replace("ё", "е")
         flat = re.sub(r"[\s\-_.,/+()]", "", hay)               # «spf50» найдёт «SPF 50+», «watergel» — «Water-Gel»
         score = 0
         for vs in variants:
@@ -1611,13 +1612,16 @@ def order_search():
     shown, hid = _all_items()
     v = oh._cache.get("live")
     gone = (v[1].get("outItems") if v else None) or []          # нет в наличии — тоже находятся и добавляются
-    out = smart_find(shown + hid + gone, q, 30)
-    seen = {i["id"] for i in out}
+    pool = {i["id"]: i for i in gone + hid + shown}
     try:                                                         # плюс ВСЕ товары МойСклад: давно без остатка и в минусе (архив — нет)
-        out += [i for i in oh.panel_search(q) if i["id"] not in seen]
+        for i in oh.panel_search(q, 50):                         # МС ищет по search=запрос, но шире нашего — фильтруем ниже
+            pool.setdefault(i["id"], i)
     except Exception as e:
         print("Поиск по всем товарам МойСклад:", str(e)[:150], flush=True)
-    out.sort(key=lambda i: i.get("qty", 0) <= 0)                 # сначала в наличии (порядок внутри — как нашёл поиск)
+    # только совпавшие с запросом (все слова в любом порядке, части слов; код, артикул, штрихкод) — как в МойСклад
+    out = smart_find(list(pool.values()), q, 60)
+    grp = lambda i: 0 if i.get("qty", 0) > 0 else (1 if i.get("qty", 0) == 0 else 2)   # noqa: E731
+    out.sort(key=grp)                                            # сначала в наличии, потом 0, потом минус (внутри — по совпадению)
     return jsonify(ok=True, items=[{"type": "product", "id": i["id"], "name": i["name"], "code": i.get("code", ""), "qty": i.get("qty", 0),
                                     "price": oh.unit_price(i, 1, True), "img": oh.img_url(i.get("img"))} for i in out[:40]])
 

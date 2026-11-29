@@ -177,7 +177,8 @@ class Kpi(unittest.TestCase):
         self.me = {"role": "staff", "perms": ["orders", "kpi"], "name": "Руфина", "chat": RUF}
         code, o = self.get("/admin/api/kpi")
         self.assertEqual((code, len(o["cards"]), o["cards"][0]["id"]), (200, 1, "ruf"))
-        for k in ("revenue", "margin", "salary", "total", "debt", "count", "cost"):
+        self.assertEqual((o["cards"][0]["salary"], o["cards"][0]["total"]), (250000, 250000))   # свой оклад видит (29.11)
+        for k in ("revenue", "margin", "debt", "count", "cost"):
             self.assertNotIn(k, o["cards"][0])
         self.assertNotIn("company", o)
         self.assertEqual(self.put({"id": "ruf", "salary": 1})[0], 403)

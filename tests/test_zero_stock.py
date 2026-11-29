@@ -121,6 +121,36 @@ class ZeroStock(unittest.TestCase):
         p = [p for p in self.posted[-1]["positions"] if NEW in p["assortment"]["meta"]["href"]][0]
         self.assertEqual((p["quantity"], p["reserve"], p["price"]), (1, 0, 300000))
 
+    def test_search_only_matching_like_moysklad(self):
+        """Только совпавшие с запросом (все слова, части слов, код, артикул, штрихкод); МС отдаёт лишнее — отсекаем.
+        Порядок: в наличии → 0 → минус."""
+        def it(i, name, code, qty, art="", bc=""):
+            return {"id": f"{i:08x}-0000-0000-0000-000000000000", "name": name, "brand": "", "code": code, "article": art,
+                    "barcode": bc, "qty": qty, "opt": 1000, "mid": 0, "box": 0, "boxQty": 0, "rtl": 1500}
+        site = [it(1, "Pom7 Smart Hybrid BB Cream 21 Mini 10ml", "01421", 4), it(2, "Pom7 Smart Hybrid Foundation 21", "01370", 9),
+                it(3, "Celimax Dual Barrier Creamy Toner", "00148", 2, bc="8809690000001"),
+                it(4, "Anua Heartleaf 77% Soothing Toner 250ml", "00151", 7), it(5, "Round Lab Baby Mild Lotion", "01212", 3)]
+        ms_rows = [it(6, "Pom7 Smart Hybrid BB Cream 23", "01422", -1), it(7, "Fino Premium Touch Hair Mask", "00571", 0),
+                   it(8, "Pom7 Cushion", "01500", 0)]
+        data = {"updated": "x", "items": site, "hiddenItems": [], "outItems": []}
+        self.patch(oh, "live", lambda max_age=None: data)
+        old = oh._cache.get("live")
+        oh._cache["live"] = (time.time() + 1e6, data)
+        self.addCleanup(lambda: oh._cache.__setitem__("live", old) if old else None)
+        self.patch(oh, "panel_search", lambda q, limit=30: [dict(r) for r in ms_rows])          # МС вернул и лишнее (Fino)
+        self.patch(admin, "who", lambda: {"role": "owner", "perms": [], "name": "В"})
+        app = Flask(__name__)
+        app.register_blueprint(admin.bp)
+        c = app.test_client()
+        find = lambda q: [(i["code"], i["qty"]) for i in json.loads(c.get("/admin/api/orders-search?q=" + q).data)["items"]]   # noqa: E731
+        self.assertEqual(find("pom7"), [("01421", 4), ("01370", 9), ("01500", 0), ("01422", -1)])
+        self.assertEqual(find("pom7 bb 21"), [("01421", 4)])
+        self.assertEqual(find("celimax"), [("00148", 2)])
+        self.assertEqual(find("00151"), [("00151", 7)])
+        self.assertEqual(find("8809690000001"), [("00148", 2)])
+        self.assertEqual(find("anua toner"), [("00151", 7)])
+        self.assertEqual(find("zzzz"), [])
+
 
 if __name__ == "__main__":
     unittest.main()
