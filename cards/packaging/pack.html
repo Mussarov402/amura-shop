@@ -1,0 +1,76 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><link rel="stylesheet" href="../fonts.css">
+<!-- Фирменная упаковка розничных заказов amura.kz (задача владельца через Хиро, 30.11.2026).
+     ?v=round|round-mono|rect|rect-mono|card-front|card-back · без платных генераций, всё в векторе.
+     Зелёный — как на сайте (#0E3B2C, theme-color amura.kz). mono — для термопечати (только чёрный).
+     QR (qr.svg) → https://amura.kz/?utm_source=card: отдельной страницы отзывов к заказу на сайте нет,
+     отзыв оставляют на странице товара после входа в кабинет (retail/reviews.js).
+     Нельзя: «оригинал», «№1», лечебные обещания, акции, WhatsApp/консультации. Рендер: node cards/packaging/render.js -->
+<style>
+*{margin:0;box-sizing:border-box}
+:root{--g:#0E3B2C;--cream:#F4EEE6}
+body{position:relative;overflow:hidden;font-family:Inter,sans-serif}
+.ab{position:absolute}.c{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+.lg{display:block;overflow:visible}
+.sm{font:700 var(--f)/1 Montserrat,sans-serif;letter-spacing:.32em;text-transform:uppercase}
+</style></head><body>
+<script>
+const V = new URLSearchParams(location.search).get('v') || 'round';
+const S = { round: [1200, 1200], 'round-mono': [1200, 1200], rect: [1800, 600], 'rect-mono': [1800, 600], 'card-front': [1800, 1200], 'card-back': [1800, 1200] }[V];
+const [W, H] = S, mono = V.endsWith('mono');
+document.body.style.cssText += `width:${W}px;height:${H}px;background:${V.startsWith('round') ? 'transparent' : V === 'card-back' || mono ? '#fff' : 'var(--g)'}`;
+const fg = V === 'card-back' || mono ? (mono ? '#000' : 'var(--g)') : '#fff';
+const mk = (h, p = document.body) => { const t = document.createElement('template'); t.innerHTML = h.trim(); return p.appendChild(t.content.firstChild); };
+/* логотип AMURA (cards/amura-logo.svg); sw — толщина линии: в мелкой наклейке толще, чтобы читалось */
+const logo = (w, sw) => `<svg class="lg" width="${w}" viewBox="0 0 141 25.5" fill="none" stroke="${fg}" stroke-width="${sw}" stroke-linejoin="miter"><path transform="translate(0 0.5)" d="M1 24L10 1L19 24"/><path transform="translate(31 0.5)" d="M1 24V1L11 17L21 1V24"/><path transform="translate(64 0.5)" d="M1 1V15a8 8 0 0 0 16 0V1"/><path transform="translate(93 0.5)" d="M1 24V1H9a6.5 6.5 0 0 1 0 13H1M9 14L16 24"/><path transform="translate(121 0.5)" d="M1 24L10 1L19 24"/></svg>`;
+const ready = () => document.body.dataset.ready = 1;
+
+if (V.startsWith('round')) {
+  /* круг 1:1: кольцо, подпись по кругу, логотип по центру */
+  const r = 600;
+  mk(`<svg class="ab" style="left:0;top:0" width="${W}" height="${H}" viewBox="0 0 1200 1200">
+    <defs><path id="arc" d="M600,600 m-430,0 a430,430 0 1,1 860,0 a430,430 0 1,1 -860,0"/></defs>
+    <circle cx="600" cy="600" r="596" fill="${mono ? '#fff' : '#0E3B2C'}" ${mono ? 'stroke="#000" stroke-width="8"' : ''}/>
+    <circle cx="600" cy="600" r="525" fill="none" stroke="${fg}" stroke-width="5" opacity="${mono ? 1 : .55}"/>
+    <circle cx="600" cy="600" r="335" fill="none" stroke="${fg}" stroke-width="3" opacity="${mono ? 1 : .4}"/>
+    <text font-family="Montserrat" font-weight="700" font-size="62" letter-spacing="17" fill="${fg}"><textPath href="#arc" startOffset="0" textLength="2690" lengthAdjust="spacing">KOREAN BEAUTY · AMURA.KZ · KOREAN BEAUTY · AMURA.KZ · </textPath></text>
+  </svg>`);
+  mk(`<div class="ab c" style="inset:0">${logo(500, 2.4)}</div>`);
+  ready();
+} else if (V.startsWith('rect')) {
+  /* полоса 3:1 для скотча/коробки: логотип слева, подпись справа */
+  if (mono) mk('<div class="ab" style="inset:14px;border:6px solid #000;border-radius:40px"></div>');
+  mk(`<div class="ab" style="left:120px;top:0;bottom:0;display:flex;align-items:center">${logo(760, 2.3)}</div>`);
+  mk(`<div class="ab" style="left:990px;top:200px;bottom:200px;width:4px;background:${fg};opacity:${mono ? 1 : .5}"></div>`);
+  mk(`<div class="ab" style="left:1060px;top:0;bottom:0;display:flex;flex-direction:column;justify-content:center;color:${fg};gap:30px">
+      <div class="sm" style="--f:50px;letter-spacing:.14em">Korean beauty</div><div style="font:600 70px/1 Inter;letter-spacing:.02em">amura.kz</div></div>`);
+  ready();
+} else if (V === 'card-front') {
+  /* открытка 3:2, лицо: зелёный фон, логотип, «Спасибо за заказ!» */
+  mk(`<svg class="ab" style="right:-260px;top:-260px" width="900" height="900"><circle cx="450" cy="450" r="440" fill="none" stroke="#fff" stroke-opacity=".09" stroke-width="3"/><circle cx="450" cy="450" r="330" fill="none" stroke="#fff" stroke-opacity=".06" stroke-width="3"/></svg>`);
+  mk(`<svg class="ab" style="left:-300px;bottom:-420px" width="900" height="900"><circle cx="450" cy="450" r="440" fill="none" stroke="#fff" stroke-opacity=".07" stroke-width="3"/></svg>`);
+  mk(`<div class="ab" style="left:140px;top:150px">${logo(420, 1.8)}</div>`);
+  mk(`<div class="ab" style="left:140px;top:252px;color:#fff;opacity:.7" class="sm"><span class="sm" style="--f:30px">Korean beauty</span></div>`);
+  mk(`<div class="ab" style="left:136px;bottom:300px;color:#fff;font:800 150px/1.02 Montserrat;letter-spacing:-.01em">Спасибо<br>за заказ!</div>`);
+  mk(`<div class="ab" style="left:140px;bottom:170px;color:#fff;opacity:.85;font:500 50px/1.3 Inter">Мы собрали его с заботой о вас.</div>`);
+  mk(`<div class="ab" style="right:140px;bottom:170px;color:#fff;opacity:.85;font:600 50px/1 Inter">amura.kz</div>`);
+  ready();
+} else {
+  /* оборот: «Оставьте отзыв — это помогает нам», как оставить, QR */
+  mk(`<div class="ab" style="left:0;top:0;bottom:0;width:26px;background:var(--g)"></div>`);
+  mk(`<div class="ab" style="left:140px;top:140px;color:var(--g)"><span class="sm" style="--f:30px">AMURA · Korean beauty</span></div>`);
+  mk(`<div class="ab" style="left:136px;top:250px;width:1000px;color:var(--g);font:800 82px/1.08 Montserrat;letter-spacing:-.01em">Оставьте отзыв —<br>это помогает нам</div>`);
+  mk(`<div class="ab" style="left:140px;top:500px;width:900px;color:#2B2B2B;font:500 44px/1.4 Inter">
+     Откройте amura.kz, войдите в кабинет и напишите пару слов на странице товара. Ваш отзыв поможет другим покупателям с выбором.</div>`);
+  mk(`<div class="ab" style="left:140px;bottom:140px;color:var(--g);font:600 50px/1 Inter">amura.kz</div>`);
+  /* QR: тёмные модули на белом, поле вокруг ≥ 4 модулей */
+  fetch('qr.svg').then(r => r.text()).catch(() => null).then(s => {
+    const box = mk(`<div class="ab" style="right:130px;top:50%;transform:translateY(-50%);width:520px;text-align:center">
+       <div style="background:#fff;border:4px solid var(--g);border-radius:32px;padding:48px"><div id="q"></div></div>
+       <div style="margin-top:28px;color:var(--g);font:600 40px/1.25 Inter">Наведите камеру</div></div>`);
+    const q = box.querySelector('#q');
+    q.innerHTML = s || window.QR_SVG; const sv = q.querySelector('svg'); sv.setAttribute('width', 416); sv.setAttribute('height', 416); sv.style.display = 'block';
+    sv.querySelectorAll('path').forEach(p => p.setAttribute('stroke', '#0E3B2C'));
+    ready();
+  });
+}
+</script></body></html>
