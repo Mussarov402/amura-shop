@@ -378,6 +378,10 @@ class PriceCorridor(unittest.TestCase):
         self.assertEqual(self.uploads(), [{"data": [{"nmID": 244631445, "price": 15090}]}])
         self.price = 15090.0
         self.assertEqual(agent.raise_all(), (0, 0))                                # уже не ниже минимума
+        oz = agent.shop("ozon", mpk.Ozon) or mpk.Ozon.__new__(mpk.Ozon)
+        self.patch(mpk, "channels", lambda: [oz])
+        self.patch(mpk, "mapping", lambda c: self.fail("ежедневная подтяжка WB не трогает Ozon"))
+        self.assertEqual(agent.raise_all(only_wb=True), (0, 0))
         old = mpk.setting(mp_calc.SETTINGS["pack"], "")
         self.addCleanup(lambda: mpk.set_setting(mp_calc.SETTINGS["pack"], old))
         with agent.db() as d:
