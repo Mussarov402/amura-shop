@@ -76,9 +76,9 @@ def shown(p8):
 
 # ---------- запросы к ApiPay ----------
 class ApiError(Exception):
-    def __init__(self, code, error_code, message):
+    def __init__(self, code, error_code, message, meta=None):
         super().__init__(message)
-        self.code, self.error_code, self.message = code, error_code, message
+        self.code, self.error_code, self.message, self.meta = code, error_code, message, meta or {}
 
 
 def call(method, path, **kw):
@@ -91,7 +91,8 @@ def call(method, path, **kw):
         msg = j.get("message") or ""
         if j.get("errors"):
             msg += " " + "; ".join(f"{k}: {', '.join(v) if isinstance(v, list) else v}" for k, v in j["errors"].items())
-        raise ApiError(r.status_code, str(j.get("error_code") or j.get("error") or ""), (msg.strip() or f"HTTP {r.status_code}")[:300])
+        raise ApiError(r.status_code, str(j.get("error_code") or j.get("error") or ""), (msg.strip() or f"HTTP {r.status_code}")[:300],
+                       j.get("meta") if isinstance(j.get("meta"), dict) else None)
     return j
 
 
@@ -111,6 +112,8 @@ def db():
               " amount DOUBLE PRECISION, phone TEXT, status TEXT, created DOUBLE PRECISION, paid_at DOUBLE PRECISION DEFAULT 0,"
               " closed_at DOUBLE PRECISION DEFAULT 0, ms_payment TEXT DEFAULT '', ms_error TEXT DEFAULT '', note TEXT DEFAULT '', test INTEGER DEFAULT 0)")
         d.run("CREATE INDEX IF NOT EXISTS kaspi_pay_number ON kaspi_pay (number)")
+        # отказы ApiPay при выставлении (счёт не создан) — для отчёта «Счета Kaspi» и тревоги «счета не выставляются»
+        d.run(f"CREATE TABLE IF NOT EXISTS kaspi_fail (id {pk}, at DOUBLE PRECISION, number TEXT, http INTEGER, code TEXT, message TEXT)")
         d.c.commit()
         _ready[0] = True
     return d
@@ -188,8 +191,7 @@ def init(number):
             j = call("POST", "/invoices", json=body)
         except ApiError as e:
             print("ApiPay: счёт не выставлен:", e.code, e.error_code, e.message[:200], flush=True)
-            if e.error_code in ("kaspi_session_expired", "kaspi_session_invalid", "tariff_inactive", "kyc_rejected", "kyc_daily_limit_reached"):
-                oh.alert("kaspipay", f"оплата Kaspi на сайте не работает: ApiPay ответил «{e.error_code}» — {e.message[:200]}. Проверьте кабинет ApiPay")
+            failed(number, e)
             raise ValueError("Kaspi сейчас не принимает счёт, попробуйте позже или оплатите картой") from e
         iid = int(j["id"])
         with db() as d:
@@ -197,6 +199,36 @@ def init(number):
                   (iid, number, dr["cid"] or "", amount, p8, str(j.get("status") or "processing"), time.time()))
     refresh(iid, force=True)
     return by_invoice(iid)
+
+
+KNOWN = ("kaspi_session_expired", "kaspi_session_invalid", "tariff_inactive", "kyc_rejected", "kyc_daily_limit_reached")
+# лимит тарифа (apipay.kz/openapi.json, RateLimitCap, 429 + Retry-After): tariff_limit_reached — оплаченный тариф
+# (meta.mode: daily — суточный, monthly — бюджет 30-дневного блока), trial_daily_limit — пробный, outstanding_org_limit — много неоплаченных
+LIMIT = ("tariff_limit_reached", "trial_daily_limit", "outstanding_org_limit")
+OTHER_ALERT = 2                                         # прочие отказы: столько за час — тревога
+
+
+def failed(number, e):
+    """Отказ ApiPay при выставлении: в журнал отказов; лимит и известные — тревога сразу, прочие — со второго за час."""
+    code = e.error_code or f"HTTP {e.code}"
+    with db() as d:
+        d.run("INSERT INTO kaspi_fail (at, number, http, code, message) VALUES (%s, %s, %s, %s, %s)",
+              (time.time(), str(number), int(e.code or 0), code, e.message[:300]))
+    if e.error_code in LIMIT:
+        m = e.meta or {}
+        what = ("тарифа на 30 дней" if m.get("mode") == "monthly" else "тарифа на сутки") if e.error_code == "tariff_limit_reached" else \
+            "пробного тарифа на сутки" if e.error_code == "trial_daily_limit" else "неоплаченных счетов"
+        oh.alert("kaspipay_limit", f"Kaspi-счета не выставляются: исчерпан лимит {what}" + (f" ({m['limit']} счетов)" if m.get("limit") else "")
+                 + f" — ApiPay ответил «{e.error_code}». Покупатели сейчас могут оплатить только картой. Тариф — в кабинете ApiPay")
+    elif e.error_code in KNOWN:
+        oh.alert("kaspipay", f"оплата Kaspi на сайте не работает: ApiPay ответил «{e.error_code}» — {e.message[:200]}. Проверьте кабинет ApiPay")
+    else:
+        skip = KNOWN + LIMIT
+        with db() as d:
+            n = (d.run(f"SELECT COUNT(*) FROM kaspi_fail WHERE at >= %s AND code NOT IN ({', '.join(['%s'] * len(skip))})",
+                       (time.time() - 3600, *skip), one=True) or [0])[0]
+        if n >= OTHER_ALERT:
+            oh.alert("kaspipay_fail", f"Kaspi-счета не выставляются: за час {n} отказов ApiPay, последний — «{code}»: {e.message[:200]}")
 
 
 def cancel_active(number):
@@ -465,6 +497,113 @@ def status_route():
     if p and keys_set():
         p = refresh(p["invoiceId"]) or p
     return jsonify(_view(p, number))
+
+
+# ---------- отчёт «Счета Kaspi» (только чтение, владелец) ----------
+LIMIT_KEY = "kaspipay_daily_limit"                     # лимит счетов в день по тарифу — число в настройке, по умолчанию 30 (тариф «Старт»)
+DEFAULT_LIMIT = 30
+_tariff = {"at": 0.0, "v": None}
+
+
+def day_limit():
+    with inbox.db() as d:
+        v = inbox.get_setting(d, LIMIT_KEY, "")
+    try:
+        return max(1, int(v)) if str(v).strip() else DEFAULT_LIMIT
+    except ValueError:
+        return DEFAULT_LIMIT
+
+
+def set_day_limit(n):
+    n = int(n)
+    if not 1 <= n <= 100000:
+        raise ValueError("Лимит — число счетов в день, от 1")
+    with inbox.db() as d:
+        inbox.set_setting(d, LIMIT_KEY, str(n))
+    return n
+
+
+def tariff():
+    """Тариф и расход лимита из ApiPay (GET /tariff, daily_usage — то же, что в кабинете); раз в 5 минут, без ключа или с ошибкой — None."""
+    if not keys_set():
+        return None
+    if time.time() - _tariff["at"] < 300:
+        return _tariff["v"]
+    v = None
+    try:
+        j = call("GET", "/tariff")
+        u = j.get("daily_usage") or {}
+        v = {"tier": j.get("tier_label") or j.get("tier") or "", "status": j.get("status") or "", "limit": j.get("daily_limit"),
+             "today": u.get("count"), "todayLimit": u.get("limit"), "light": u.get("status") or "", "mode": u.get("mode") or "daily",
+             "periodUsed": u.get("period_used"), "periodLimit": u.get("period_limit"), "stopped": bool(u.get("hard_limited")),
+             "expires": j.get("expires_at") or ""}
+    except Exception as e:
+        print("ApiPay: тариф не получен:", str(e)[:150], flush=True)
+    _tariff.update(at=time.time(), v=v)
+    return v
+
+
+def report(days=21, now=None):
+    """По дням (Алматы): выставлено / оплачено / отменено / истекло / ошибка / ждёт, повторные на один заказ, отказы ApiPay (счёт не создан);
+    итог за месяц против лимита тарифа. Тестовые счета (песочница) не считаем."""
+    from datetime import datetime, timedelta, timezone
+    tz = timezone(timedelta(hours=5))
+    now = now or time.time()
+    days = max(1, min(int(days), 92))
+    today = datetime.fromtimestamp(now, tz).date()
+    first = min(today - timedelta(days=days - 1), today.replace(day=1))
+    since = datetime(first.year, first.month, first.day, tzinfo=tz).timestamp()
+    with db() as d:
+        rows = d.run("SELECT number, status, created FROM kaspi_pay WHERE created >= %s AND test=0 ORDER BY created",
+                     (since - 3 * 86400,), many=True) or []
+        fails = d.run("SELECT at, code FROM kaspi_fail WHERE at >= %s", (since,), many=True) or []
+    by = {}
+
+    def day(t):
+        k = datetime.fromtimestamp(t, tz).date().isoformat()
+        return by.setdefault(k, {"day": k, "issued": 0, "paid": 0, "cancelled": 0, "expired": 0, "error": 0, "waiting": 0,
+                                 "repeat": 0, "orders": 0, "refused": 0, "limitHit": 0})
+    seen = set()
+    for number, status, created in rows:
+        again = number in seen
+        seen.add(number)
+        if created < since:
+            continue
+        x = day(created)
+        x["issued"] += 1
+        x["repeat"] += again
+        x["orders"] += not again
+        k = ("paid" if status in ("paid", "refund", "mismatch") else status if status in ("cancelled", "expired", "error")
+             else "waiting")
+        x[k] += 1
+    for at, code in fails:
+        x = day(at)
+        x["refused"] += 1
+        x["limitHit"] += code in LIMIT
+    limit = day_limit()
+    out = []
+    for i in range((today - first).days + 1):
+        k = (first + timedelta(days=i)).isoformat()
+        x = by.get(k) or day(datetime.fromisoformat(k).replace(tzinfo=tz).timestamp() + 3600)
+        x["over"] = x["issued"] >= limit
+        out.append(x)
+    win = [x for x in out if x["day"] >= (today - timedelta(days=days - 1)).isoformat()]
+    mon = [x for x in out if x["day"] >= today.replace(day=1).isoformat()]
+
+    def tot(xs):
+        t = {k: sum(x[k] for x in xs) for k in ("issued", "paid", "cancelled", "expired", "error", "waiting", "repeat", "orders", "refused", "limitHit")}
+        t["days"] = len(xs)
+        t["avg"] = round(t["issued"] / len(xs), 1) if xs else 0
+        t["max"] = max((x["issued"] for x in xs), default=0)
+        t["maxDay"] = next((x["day"] for x in xs if xs and x["issued"] == t["max"] and t["max"]), "")
+        t["repeatPct"] = round(100 * t["repeat"] / t["issued"]) if t["issued"] else 0
+        t["paidPct"] = round(100 * t["paid"] / t["issued"]) if t["issued"] else 0
+        t["capacity"] = limit * len(xs)
+        t["usePct"] = round(100 * t["issued"] / t["capacity"]) if xs else 0
+        t["daysAtLimit"] = sum(x["over"] for x in xs)
+        return t
+    return {"limit": limit, "days": list(reversed(win)), "window": tot(win),
+            "month": dict(tot(mon), title=today.strftime("%m.%Y")), "tariff": tariff()}
 
 
 # ---------- фоновая сверка ----------

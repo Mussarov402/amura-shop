@@ -1126,6 +1126,29 @@ def kaspi_refund(iid):
     return jsonify(ok=True)
 
 
+@bp.get("/admin/api/kaspipay/report")
+@guard
+def kaspi_report():
+    """«Счета Kaspi»: сколько счетов ApiPay выставили по дням, чем кончились, повторные, отказы — против лимита тарифа. Только чтение."""
+    import apipay
+    try:
+        days = int(request.args.get("days") or 21)
+    except ValueError:
+        days = 21
+    return jsonify(ok=True, **apipay.report(days))
+
+
+@bp.put("/admin/api/kaspipay/limit")
+@guard
+def kaspi_limit():
+    import apipay
+    try:
+        n = apipay.set_day_limit((request.get_json(silent=True) or {}).get("limit"))
+    except (TypeError, ValueError):
+        return jsonify(ok=False, error="Лимит — число счетов в день, от 1"), 400
+    return jsonify(ok=True, limit=n)
+
+
 @bp.post("/admin/api/cardpay/<pg_order>/refund")
 @guard
 def card_refund(pg_order):
