@@ -64,6 +64,8 @@ class Kaspi(unittest.TestCase):
         self.addCleanup(lambda: os.environ.pop("APIPAY_API_KEY", None))
         with apipay.db() as d:
             d.run("DELETE FROM kaspi_pay")
+            d.run("DELETE FROM kaspi_fail")
+        apipay._tariff.update(at=0.0, v=None)
         with freedom.db() as d:
             d.run("DELETE FROM card_pay")
             d.run("DELETE FROM card_draft")
@@ -211,6 +213,71 @@ class Kaspi(unittest.TestCase):
         before = len(self.api.sent)
         apipay.sweep()
         self.assertEqual(len(self.api.sent), before)
+
+    def refuse(self, code, http=429, meta=None):
+        """ApiPay отказывает в POST /invoices с кодом code (как RateLimitCap / ErrorResponse из openapi)."""
+        real = self.api
+
+        def fake(method, url, **kw):
+            if method == "POST" and url.endswith("/invoices"):
+                return Resp(http, {"message": "Limit", "error_code": code, **({"meta": meta} if meta else {})})
+            return real(method, url, **kw)
+        self.patch(apipay.requests, "request", fake)
+
+    def test_limit_and_other_refusals_alert(self):
+        """Лимит тарифа — тревога сразу; незнакомый отказ — со второго за час; покупателю — «оплатите картой»; отказы — в журнал."""
+        sent = []
+        self.patch(oh, "alert", lambda key, text: sent.append((key, text)))
+        res, _ = self.checkout()
+        self.refuse("tariff_limit_reached", meta={"mode": "daily", "limit": 30})
+        j = self.init(res["payToken"])
+        self.assertFalse(j["ok"])
+        self.assertIn("оплатите картой", j["error"])
+        self.assertEqual(sent[-1][0], "kaspipay_limit")
+        self.assertIn("Kaspi-счета не выставляются: исчерпан лимит тарифа на сутки (30 счетов)", sent[-1][1])
+        sent.clear()
+        self.refuse("kaspi_busy", http=503)
+        self.init(res["payToken"])
+        self.assertEqual(sent, [])                                              # один незнакомый отказ — ещё не тревога
+        self.init(res["payToken"])
+        self.assertEqual(sent[-1][0], "kaspipay_fail")
+        self.assertIn("за час 2 отказов ApiPay, последний — «kaspi_busy»", sent[-1][1])
+        r = apipay.report(7)
+        self.assertEqual((r["window"]["refused"], r["window"]["limitHit"], r["window"]["issued"]), (3, 1, 0))
+
+    def test_report_by_day(self):
+        """По дням: выставлено / оплачено / отменено / истекло, повторные на один заказ, тест не считаем; лимит — настройка (30)."""
+        now = time.time()
+        rows = [(1, "D1", "paid", now - 60, 0), (2, "D2", "cancelled", now - 50, 0), (3, "D2", "paid", now - 40, 0),
+                (4, "D3", "expired", now - 86400, 0), (5, "D4", "processing", now - 30, 0), (6, "D5", "paid", now - 20, 1)]
+        with apipay.db() as d:
+            for iid, num, st, at, test in rows:
+                d.run("INSERT INTO kaspi_pay (invoice_id, number, amount, phone, status, created, test) VALUES (%s, %s, 1000, '', %s, %s, %s)",
+                      (iid, num, st, at, test))
+        r = apipay.report(7, now=now)
+        self.assertEqual(r["limit"], 30)
+        w = r["window"]
+        self.assertEqual((w["issued"], w["paid"], w["cancelled"], w["expired"], w["waiting"], w["repeat"], w["orders"]), (5, 2, 1, 1, 1, 1, 4))
+        self.assertEqual((w["days"], w["max"], w["repeatPct"]), (7, 4, 20))
+        self.assertEqual(len(r["days"]), 7)
+        self.assertEqual(r["days"][0]["issued"], 4)                             # сегодня — сверху
+        apipay.set_day_limit(4)
+        self.addCleanup(lambda: apipay.set_day_limit(30))
+        self.assertTrue(apipay.report(7, now=now)["days"][0]["over"])
+        with self.assertRaises(ValueError):
+            apipay.set_day_limit(0)
+
+    def test_tariff_from_apipay(self):
+        real = self.api
+
+        def fake(method, url, **kw):
+            if url.endswith("/tariff"):
+                return Resp(200, {"tier": "start", "tier_label": "Старт", "status": "active", "daily_limit": 30,
+                                  "daily_usage": {"count": 12, "limit": 30, "status": "green", "mode": "daily", "hard_limited": False}})
+            return real(method, url, **kw)
+        self.patch(apipay.requests, "request", fake)
+        t = apipay.report(7)["tariff"]
+        self.assertEqual((t["tier"], t["limit"], t["today"], t["stopped"]), ("Старт", 30, 12, False))
 
     def test_failed_order_retried_every_10_minutes(self):
         res, _ = self.checkout()
