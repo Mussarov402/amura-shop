@@ -1749,10 +1749,11 @@ def close_same():
     return n + stale
 
 
-def raise_all():
+def raise_all(only_wb=False):
     """«Пересчитай все позиции на WB и Ozon, подними к нашей экономике» (владелец 03.11.2026): по всем карточкам WB и Ozon,
     где цена для покупателя ниже минимума для маржи 15 % (с упаковкой), — заявка на подтяжку до минимума (округление вверх
-    до …90 ₸). Выполняется правилом подтяжки (только повышение, не выше минимума + 100 ₸); сводка — «📈 Подняли цены»."""
+    до …90 ₸). Выполняется правилом подтяжки (только повышение, не выше минимума + 100 ₸); сводка — «📈 Подняли цены».
+    only_wb — только WB: каждый день в 9:00 («На вб цены тоже постоянно мониторь, чтобы маржа не падала», владелец 30.11.2026)."""
     import math
     import mp_calc
     if rules()["stop"]:
@@ -1760,6 +1761,8 @@ def raise_all():
     made = done = 0
     for ch in mpk.channels():
         kind = "wb_price" if isinstance(ch, mpk.WB) else "ozon_price"
+        if only_wb and kind != "wb_price":
+            continue
         try:
             mp = mpk.mapping(ch)
         except Exception as e:
@@ -2319,6 +2322,10 @@ def _digest_loop():
                     floor_watch()
                 except Exception as e:
                     print("Сторож акций:", str(e)[:200], flush=True)
+                try:
+                    raise_all(only_wb=True)          # WB — к марже 15 % каждый день (владелец 30.11.2026); Ozon — через «Да»
+                except Exception as e:
+                    print("Подтяжка WB:", str(e)[:200], flush=True)
             if t.hour >= DIGEST_HOUR and modules.enabled("agent") and setting("agent_digest_day", "") != day:
                 text = digest()
                 with inbox.db() as d:
