@@ -366,6 +366,37 @@ class PriceCorridor(unittest.TestCase):
         self.assertEqual(self.price_req(15050)["status"], "new")                    # «Стоп»
         self.assertEqual(len(self.uploads()), 1)
 
+    def test_clearance_not_raised_to_15(self):
+        """Распродажа WB «в ноль»: список — только через «Да»; подтяжка не тянет к марже 15 %, но ниже нуля — до цены «в ноль»."""
+        import mp_calc
+        ch = agent.shop("wb", mpk.WB)
+        self.patch(mpk, "channels", lambda: [ch])
+        self.patch(mpk, "mapping", lambda c: {"products": {"501": {"nm": 244631445, "offer": "00615"}}, "ref": {"501": "p1"}})
+        self.patch(agent.time, "sleep", lambda s: None)
+        calc = mp_calc.channel_calc
+        self.patch(mp_calc, "channel_calc", lambda ch, pid, prod, st, price_override=None:
+                   dict(calc(ch, pid, prod, st, price_override), minPrice=9000) if st["margin"] == 0 else calc(ch, pid, prod, st, price_override))
+        with agent.db() as d:
+            agent.inbox.set_setting(d, agent.CLEAR_KEY, "")
+        r = self.c.post("/agent/api/requests", headers=self.h,
+                        json={"kind": "wb_clearance", "shop": "wb", "params": {"nmIDs": [244631445]}}).get_json()
+        self.assertEqual((r["status"], r["auto"]), ("new", False))                 # всегда через «Да»
+        self.assertEqual(agent.clearance("wb"), {})
+        self.assertEqual(agent.execute(r["id"], "владелец")[0], "done")
+        self.assertIn("244631445", agent.clearance("wb"))
+        got = self.c.get("/agent/api/clearance", headers=self.h).get_json()["clearance"]["wb"]
+        self.assertEqual([x["nmID"] for x in got], [244631445])
+        self.price = 14000.0                                                        # ниже 15 % (15000), но выше нуля (9000) — не трогаем
+        self.assertEqual(agent.raise_all(only_wb=True), (0, 0))
+        self.price = 8000.0                                                         # в минус — до цены «в ноль», …90 ₸
+        self.assertEqual(agent.raise_all(only_wb=True), (1, 1))
+        self.assertEqual(self.uploads(), [{"data": [{"nmID": 244631445, "price": 9090}]}])
+        self.assertIn("подтяжка до цены «в ноль» (распродажа)", self.c.get("/agent/api/requests", headers=self.h).get_json()["items"][0]["summary"])
+        r = self.c.post("/agent/api/requests", headers=self.h,
+                        json={"kind": "wb_clearance", "shop": "wb", "params": {"nmIDs": [244631445], "on": False}}).get_json()
+        agent.execute(r["id"], "владелец")
+        self.assertEqual(agent.clearance("wb"), {})                                # снят — снова к марже 15 %
+
     def test_raise_all_and_pack(self):
         """Все карточки: ниже минимума для маржи 15 % — подтяжка до …90 ₸ правилом; упаковка 500 ₸ — один раз."""
         import mp_calc

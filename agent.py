@@ -1019,6 +1019,31 @@ def _floor_alert(found):
         push.notify("Акция ниже минимальной цены", f"{what}: {len(xs)} товар(а)", "/admin", perm="orders", tag=f"floor-{key}-{promo}")
 
 
+CLEAR_KEY = "agent_clearance"
+
+
+def clearance(key=None):
+    """Распродажа WB «в ноль»: {магазин: {nmID: когда добавлен}}; с key — артикулы этого магазина."""
+    try:
+        v = json.loads(setting(CLEAR_KEY, "") or "{}")
+    except ValueError:
+        v = {}
+    return v.get(key) or {} if key else v
+
+
+def _clearance(ch, p):
+    v = clearance()
+    cur = v.setdefault(ch.key, {})
+    for nm in p["nmIDs"]:
+        if p["on"]:
+            cur.setdefault(str(nm), time.time())
+        else:
+            cur.pop(str(nm), None)
+    with db() as d:
+        inbox.set_setting(d, CLEAR_KEY, json.dumps(v))
+    return {"on": p["on"], "nmIDs": p["nmIDs"], "total": len(cur)}
+
+
 def _floor(ch, p):
     return floor_set(ch, p["id"], p["floor"], "менеджер, «Да» владельца")
 
@@ -1066,6 +1091,11 @@ ACTIONS = {
                       "заменяет все фото; прежние сохраняются для «Вернуть как было». Правило «Карточки»", "run": _wb_media},
     "wb_card_barcodes": {"shop": mpk.WB, "params": ["items"], "about": "добавить заводской EAN в карточки WB — items [{nmID, ean, chrtID?}]. "
                          "Баркоды только добавляются, удалить нельзя. Всегда через «Да»", "run": _wb_barcodes},
+    "wb_clearance": {"shop": mpk.WB, "params": ["nmIDs", "on?"],
+                     "about": "распродажа WB «в ноль» (владелец 30.11.2026): nmIDs (до 200) — ежедневная подтяжка их не поднимает до маржи 15 %, "
+                              "только не даёт уйти в минус: цена для покупателя ниже цены «в ноль» (zeroPrice калькулятора, все % WB) — "
+                              "поднимет до неё; on: false — снять с распродажи (снова к марже 15 %). Список — чтение /agent/api/clearance. "
+                              "Всегда через «Да»", "run": _clearance},
     "price_floor": {"shop": None, "params": ["id", "floor"], "about": "мин. цена в акциях, ₸: id — nmID WB или offer_id Ozon; floor 0 — снять. "
                     "Акции ниже неё сервер не принимает; раз в сутки проверяет акции. Всегда через «Да»", "run": _floor},
     "ozon_promotion_exit": {"shop": mpk.Ozon, "params": ["action_id", "product_ids"], "about": "выйти из акции Ozon (/v1/actions/products/deactivate)",
@@ -1170,6 +1200,15 @@ def validate(kind, p):
             raise ValueError("nmIDs — список артикулов WB, targetIMT — число (imtID склейки)")
         if not 1 <= len(q["nmIDs"]) <= 30:
             raise ValueError("nmIDs — от 1 до 30 артикулов")
+        p = q
+    if kind == "wb_clearance":
+        nms = p["nmIDs"] if isinstance(p["nmIDs"], list) else [p["nmIDs"]]
+        try:
+            q = {"nmIDs": sorted({int(x) for x in nms}), "on": p.get("on", True) not in (False, 0, "false", "0")}
+        except (TypeError, ValueError):
+            raise ValueError("nmIDs — список артикулов WB")
+        if not 1 <= len(q["nmIDs"]) <= 200:
+            raise ValueError("nmIDs — от 1 до 200 артикулов")
         p = q
     if kind == "wb_card_trash":
         nms = p["nmIDs"] if isinstance(p["nmIDs"], list) else [p["nmIDs"]]
@@ -1365,6 +1404,9 @@ def summary(kind, ch, p):
               "ozon_card_update": lambda: f"{p['offer_id']}: характеристики " + ", ".join(
                   f"{a['id']}" + (" (rich-контент)" if int(a["id"]) == 11254 else "") + f" = {json.dumps(a['values'], ensure_ascii=False)[:120]}"
                   for a in p["attributes"])[:500],
+              "wb_clearance": lambda: ("на распродажу «в ноль» (без маржи 15 %, не ниже цены «в ноль»): " if p["on"]
+                                       else "снять с распродажи (снова к марже 15 %): ") + ", ".join(map(str, p["nmIDs"]))[:600]
+                                      + f" — {len(p['nmIDs'])} шт.",
               "price_floor": lambda: f"{p['id']}: мин. цена в акциях " + (f"{p['floor']} ₸" if p["floor"] else "— снять")
                                      + (f" (сейчас {round(floor_of(ch.key, p['id']))} ₸)" if floor_of(ch.key, p["id"]) else ""),
               "ozon_promotion_exit": lambda: f"акция {p['action_id']}: выйти товарам {', '.join(map(str, p['product_ids']))[:200]}",
@@ -1777,7 +1819,8 @@ def raise_all(only_wb=False):
                 if not full:
                     continue
                 pid, _ = ms_match(ch, ident)
-                lower, _, err = min_price_for(ch, pid, buyer, mp_calc.MIN_MARGIN) if pid else (None, "", "нет пары")
+                sale = kind == "wb_price" and ident in clearance(ch.key)        # распродажа «в ноль» — только не в минус
+                lower, _, err = min_price_for(ch, pid, buyer, 0 if sale else mp_calc.MIN_MARGIN) if pid else (None, "", "нет пары")
                 if err or not lower or buyer >= lower:
                     continue
                 target = int(math.ceil((lower + 10) / 100.0) * 100 - 10)          # …90 ₸, не больше минимума + 100
@@ -1787,7 +1830,8 @@ def raise_all(only_wb=False):
                     p = {"offer_id": ident, "price": target}
                 p = validate(kind, p)
                 text = summary(kind, ch, p)
-                rid, status, auto, _ = new_request(kind, ch, p, "Подтяжка всех карточек до маржи 15 % (владелец 03.11.2026)", text)
+                rid, status, auto, _ = new_request(kind, ch, p, "Распродажа «в ноль»: цена ниже нуля — подтяжка до цены «в ноль» (владелец 30.11.2026)"
+                                                   if sale else "Подтяжка всех карточек до маржи 15 % (владелец 03.11.2026)", text)
                 made += 1
                 done += status == "done"
             except Exception as e:
@@ -2039,13 +2083,15 @@ def raise_to_min(kind, ch, p, explain=False):
     pid, _ = ms_match(ch, ident)
     if not pid:
         return False, "подтяжка до маржи 15 %: товар не связан с МойСклад — через «Да»"
-    lower, note, err = min_price_for(ch, pid, new, mp_calc.MIN_MARGIN)
+    sale = kind == "wb_price" and str(ident) in clearance(ch.key)     # распродажа «в ноль» (владелец 30.11.2026)
+    goal = "цены «в ноль» (распродажа)" if sale else "маржи 15 %"
+    lower, note, err = min_price_for(ch, pid, new, 0 if sale else mp_calc.MIN_MARGIN)
     if err:
-        return False, f"подтяжка до маржи 15 %: расчёт неполный ({err}) — через «Да»"
+        return False, f"подтяжка до {goal}: расчёт неполный ({err}) — через «Да»"
     if new > lower + RAISE_SLACK:
-        return False, f"выше минимума для маржи 15 % ({round(lower)} ₸) больше чем на {RAISE_SLACK} ₸ — через «Да»"
+        return False, f"выше {'цены «в ноль»' if sale else 'минимума для маржи 15 %'} ({round(lower)} ₸) больше чем на {RAISE_SLACK} ₸ — через «Да»"
     name = mp_calc.product(pid).get("name") or ident
-    return True, f"подтяжка до маржи 15 %: {name} — было {round(buyer)} ₸ → стало {round(new)} ₸ (минимум {round(lower)} ₸{note})"
+    return True, f"подтяжка до {goal}: {name} — было {round(buyer)} ₸ → стало {round(new)} ₸ (минимум {round(lower)} ₸{note})"
 
 
 def wb_first_price(ch, p):
@@ -2203,6 +2249,13 @@ def watch_state():
         return json.loads(setting("agent_floor_watch", "") or "null")
     except ValueError:
         return None
+
+
+@bp.get("/agent/api/clearance")
+def clearance_route():
+    """Распродажа WB «в ноль»: какие артикулы в списке (магазин → [{nmID, since}])."""
+    log(200, "clearance")
+    return jsonify(ok=True, clearance={k: [{"nmID": int(nm), "since": at} for nm, at in sorted(v.items())] for k, v in clearance().items()})
 
 
 @bp.get("/agent/api/floor")
