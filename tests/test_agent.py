@@ -354,7 +354,9 @@ class PriceCorridor(unittest.TestCase):
         r = self.price_req(15050)
         self.assertEqual((r["status"], r["auto"]), ("done", True))
         self.assertEqual(self.uploads(), [{"data": [{"nmID": 244631445, "price": 15050}]}])
-        self.assertIn("📈 Подняли цены до маржи 15 % (1)", self.tg[-1])
+        self.assertIn("📈 Подняли цены до минимальной маржи (WB 10 %, Ozon 15 %) (1)", self.tg[-1])
+        self.assertIn(10.0, self.margins)                                           # WB тянем к марже 10 % (владелец 01.12.2026)
+        self.assertNotIn(15.0, self.margins)
         self.assertIn("было 14000 ₸ → стало 15050 ₸", self.tg[-1])
         self.price = 14000.0
         r = self.price_req(15200)                                                   # выше минимума больше чем на 100 ₸

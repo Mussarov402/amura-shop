@@ -1616,7 +1616,7 @@ def flush_raised():
         items, _raise["items"], _raise["timer"] = _raise["items"], [], None
     if not items:
         return
-    text = (f"📈 Подняли цены до маржи 15 % ({len(items)}):\n" + "\n".join(x[:300] for x in items[:40])
+    text = (f"📈 Подняли цены до минимальной маржи (WB {WB_RAISE_MARGIN:g} %, Ozon {__import__('mp_calc').MIN_MARGIN:g} %) ({len(items)}):\n" + "\n".join(x[:300] for x in items[:40])
             + ("\n…" if len(items) > 40 else "") + "\n\nОстановить: Заказы → На согласование → «Стоп»")
     oh.notify_bg(lambda: oh.tg("sendMessage", chat_id=oh.OWNER, text=text))
 
@@ -1820,7 +1820,8 @@ def raise_all(only_wb=False):
                     continue
                 pid, _ = ms_match(ch, ident)
                 sale = kind == "wb_price" and ident in clearance(ch.key)        # распродажа «в ноль» — только не в минус
-                lower, _, err = min_price_for(ch, pid, buyer, 0 if sale else mp_calc.MIN_MARGIN) if pid else (None, "", "нет пары")
+                m = 0 if sale else WB_RAISE_MARGIN if kind == "wb_price" else mp_calc.MIN_MARGIN
+                lower, _, err = min_price_for(ch, pid, buyer, m) if pid else (None, "", "нет пары")
                 if err or not lower or buyer >= lower:
                     continue
                 target = int(math.ceil((lower + 10) / 100.0) * 100 - 10)          # …90 ₸, не больше минимума + 100
@@ -1831,7 +1832,7 @@ def raise_all(only_wb=False):
                 p = validate(kind, p)
                 text = summary(kind, ch, p)
                 rid, status, auto, _ = new_request(kind, ch, p, "Распродажа «в ноль»: цена ниже нуля — подтяжка до цены «в ноль» (владелец 30.11.2026)"
-                                                   if sale else "Подтяжка всех карточек до маржи 15 % (владелец 03.11.2026)", text)
+                                                   if sale else f"Подтяжка всех карточек до маржи {m:g} % (владелец 03.11 и 01.12.2026)", text)
                 made += 1
                 done += status == "done"
             except Exception as e:
@@ -2052,6 +2053,7 @@ def min_price_for(ch, pid, price, margin):
     return lower, note, ""
 
 
+WB_RAISE_MARGIN = 10.0  # подтяжка WB (ежедневная и правило) — до маржи 10 % («поднять до 10–15 % маржи», владелец 01.12.2026); Ozon — 15 %
 RAISE_SLACK = 100       # подтяжка до минимума для маржи 15 % — не выше минимума больше чем на 100 ₸ (слово владельца 03.11.2026)
 
 
@@ -2082,14 +2084,15 @@ def raise_to_min(kind, ch, p, explain=False):
         return no(f"не повышение: сейчас {round(buyer)} ₸, в заявке {round(new)} ₸")
     pid, _ = ms_match(ch, ident)
     if not pid:
-        return False, "подтяжка до маржи 15 %: товар не связан с МойСклад — через «Да»"
+        return False, f"подтяжка до маржи {WB_RAISE_MARGIN if kind == 'wb_price' else mp_calc.MIN_MARGIN:g} %: товар не связан с МойСклад — через «Да»"
     sale = kind == "wb_price" and str(ident) in clearance(ch.key)     # распродажа «в ноль» (владелец 30.11.2026)
-    goal = "цены «в ноль» (распродажа)" if sale else "маржи 15 %"
-    lower, note, err = min_price_for(ch, pid, new, 0 if sale else mp_calc.MIN_MARGIN)
+    m = 0 if sale else WB_RAISE_MARGIN if kind == "wb_price" else mp_calc.MIN_MARGIN
+    goal = "цены «в ноль» (распродажа)" if sale else f"маржи {m:g} %"
+    lower, note, err = min_price_for(ch, pid, new, m)
     if err:
         return False, f"подтяжка до {goal}: расчёт неполный ({err}) — через «Да»"
     if new > lower + RAISE_SLACK:
-        return False, f"выше {'цены «в ноль»' if sale else 'минимума для маржи 15 %'} ({round(lower)} ₸) больше чем на {RAISE_SLACK} ₸ — через «Да»"
+        return False, f"выше {'цены «в ноль»' if sale else f'минимума для маржи {m:g} %'} ({round(lower)} ₸) больше чем на {RAISE_SLACK} ₸ — через «Да»"
     name = mp_calc.product(pid).get("name") or ident
     return True, f"подтяжка до {goal}: {name} — было {round(buyer)} ₸ → стало {round(new)} ₸ (минимум {round(lower)} ₸{note})"
 
@@ -2376,7 +2379,7 @@ def _digest_loop():
                 except Exception as e:
                     print("Сторож акций:", str(e)[:200], flush=True)
                 try:
-                    raise_all(only_wb=True)          # WB — к марже 15 % каждый день (владелец 30.11.2026); Ozon — через «Да»
+                    raise_all(only_wb=True)          # WB — к марже 10 % каждый день (владелец 30.11 и 01.12.2026); Ozon — через «Да»
                 except Exception as e:
                     print("Подтяжка WB:", str(e)[:200], flush=True)
             if t.hour >= DIGEST_HOUR and modules.enabled("agent") and setting("agent_digest_day", "") != day:
