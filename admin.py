@@ -920,28 +920,72 @@ def client_note():
     return jsonify(ok=True)
 
 
+ORDER_SORT = {"date": "moment", "num": "name", "sum": "sum", "ship": "deliveryPlannedMoment"}   # фильтр «Сортировать по» (как в МС)
+
+
+def _order_filter(a):
+    """Фильтр заказов как в приложении МойСклад: статусы (несколько — «или»), организация, покупатель, номер, период.
+    → строка filter для МС ('' — без фильтра). Даты — как в МС (московское время), как и время в списке."""
+    f = []
+    names = [x for x in (a.get("states") or "").split("|") if x.strip()][:30]
+    if names:
+        md = fresh("adm_order_states", 600, _ms_states)
+        hrefs = [s["meta"]["href"] for s in md.get("states", []) if s["name"] in names]
+        if not hrefs:
+            raise ValueError("Таких статусов нет в МойСклад")
+        f += ["state=" + h for h in hrefs]
+    for key, ent in (("org", "organization"), ("agent", "counterparty")):
+        v = (a.get(key) or "").strip()
+        if v:
+            if not re.fullmatch(r"[0-9a-f-]{36}", v):
+                raise ValueError("Неверный фильтр")
+            f.append(f"{'organization' if key == 'org' else 'agent'}={oh.API}/entity/{ent}/{v}")
+    num = re.sub(r"[;=~<>]", "", (a.get("num") or "").strip())[:30]
+    if num:
+        f.append("name~" + num)
+    for key, op, tm in (("from", ">=", "00:00:00"), ("to", "<=", "23:59:59")):
+        v = (a.get(key) or "").strip()
+        if v:
+            if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", v):
+                raise ValueError("Дата — ГГГГ-ММ-ДД")
+            f.append(f"moment{op}{v} {tm}")
+    return ";".join(f)
+
+
 @bp.get("/admin/api/orders")
 @need("orders")
 def orders():
-    q = request.args.get("q", "").strip()[:80]
-    retail = request.args.get("kind") == "retail"  # вкладка «Розница»: только заказы с розничного сайта
+    a = request.args
+    q = a.get("q", "").strip()[:80]
+    retail = a.get("kind") == "retail"  # вкладка «Розница»: только заказы с розничного сайта
     try:
-        offset = max(0, int(request.args.get("offset", 0)))
+        offset = max(0, int(a.get("offset", 0)))
     except ValueError:
         offset = 0
-    if q or offset or retail:                      # поиск по всем заказам (номер, контрагент, телефон, город) и «Показать ещё»
-        params = {"order": "moment,desc", "limit": 50, "offset": offset, "expand": "agent,state"}
+    try:
+        filt = _order_filter(a)
+    except ValueError as e:
+        return jsonify(ok=False, error=str(e)), 400
+    except Busy:
+        return jsonify(ok=False, error="МойСклад долго отвечает — повторите через минуту"), 503
+    sort = ORDER_SORT.get(a.get("sort") or "date", "moment")
+    desc_ = a.get("dir") != "asc"
+    custom = sort != "moment" or not desc_
+    if q or offset or retail or filt or custom:    # поиск, фильтр, сортировка — по всем заказам МС; «Показать ещё»
+        params = {"order": f"{sort},{'desc' if desc_ else 'asc'}" + (",moment,desc" if sort != "moment" else ""), "limit": 50,
+                  "offset": offset, "expand": "agent,state"}
         if q:
             params["search"] = q
-        if retail:
-            params["filter"] = "description~" + oh.RETAIL_MARK
+        fl = ([("description~" + oh.RETAIL_MARK)] if retail else []) + ([filt] if filt else [])
+        if fl:
+            params["filter"] = ";".join(fl)
         try:
             r = oh.ms("GET", "/entity/customerorder", params=params, timeout=20)
         except Exception as e:
-            print("Заказы (поиск / ещё):", e, flush=True)
+            print("Заказы (поиск / фильтр / ещё):", e, flush=True)
             return jsonify(ok=False, error="МойСклад долго отвечает — повторите через минуту"), 503
         rows, total = r["rows"], (r.get("meta") or {}).get("size", 0)
-        if q and not offset:
+        if q and not offset and not custom:
             rows.sort(key=lambda o: o.get("name", "").lstrip("0") != q.lstrip("0"))    # точный номер — первым
     else:
         rows = fresh("adm_orders", 45, _ms_orders)
@@ -951,6 +995,8 @@ def orders():
     for o in rows:
         desc = (o.get("description") or "").split("\n")
         out.append({"id": o["id"], "number": o["name"], "moment": o["moment"][:16], "client": o["agent"]["name"],
+                    "city": _agent_city(o.get("agent") or {}),
+                    "plan": (o.get("deliveryPlannedMoment") or "")[:16],
                     "retail": (o.get("description") or "").startswith(oh.RETAIL_MARK),
                     "ship": (desc[3][len("Отправка: "):] if len(desc) > 3 and desc[3].startswith("Отправка: ") else ""),
                     "sum": o["sum"] / 100, "state": (o.get("state") or {}).get("name", "Новый"),
@@ -958,6 +1004,28 @@ def orders():
                     "pdf": f"{oh.PUBLIC_URL}/order/{o['name']}/pdf?t={oh.sign(o['name'])}"})
     nxt = offset + len(rows)
     return jsonify(ok=True, orders=out, states=_order_states(), can_edit=True, total=total, next=nxt, more=nxt < total)
+
+
+def _agent_city(ag):
+    """Город покупателя из адреса контрагента (как «покупатель (город)» в МС): поле city, иначе — из фактического адреса."""
+    full = ag.get("actualAddressFull") or {}
+    c = (full.get("city") or "").strip()
+    if not c:
+        m = re.search(r"(?:^|,\s*)(?:г\.?\s*)([А-ЯЁA-Z][^,]{1,30})", ag.get("actualAddress") or "")
+        c = m.group(1).strip() if m else ""
+    return c[:40]
+
+
+@bp.get("/admin/api/orders/filters")
+@need("orders")
+def order_filters():
+    """Для окна «Фильтр» заказов: статусы МС (с цветом) и организации."""
+    try:
+        orgs = fresh("adm_orgs", 3600, lambda: oh.ms("GET", "/entity/organization", params={"limit": 100}, timeout=15).get("rows", []))
+        states = _order_states()
+    except Busy:
+        return jsonify(ok=False, error="МойСклад долго отвечает — повторите через минуту"), 503
+    return jsonify(ok=True, states=states, orgs=[{"id": o["id"], "name": o.get("name") or ""} for o in orgs if not o.get("archived")])
 
 
 def _order_states():
