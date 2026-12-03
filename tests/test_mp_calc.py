@@ -1,5 +1,6 @@
 """Калькулятор прибыли WB и Ozon: расчёт сверху вниз и минимальная цена; курс Нацбанка; закупка в валюте и своя себестоимость;
 ставки из кабинетов (заглушки Ozon и WB); без ключей — «нет данных из кабинета», ничего не выдумываем."""
+import time
 import json
 import os
 import sys
@@ -177,7 +178,7 @@ class Calculator(unittest.TestCase):
             oh._cache.pop(k, None)
         self.patch(mp_calc, "SYNC_FACTS", True)
         self.addCleanup(lambda: [oh._cache.pop(k, None) for k in ("mpc_facts:wb", "mpc_facts:ozon", "mpc_ads:wb", "mpc_ads:ozon")])
-        oh._cache["nbk_rates"] = (9e18, {"date": "28.10.2026", "rates": {"USD": 470.0, "RUB": 6.0}})
+        oh._cache["nbk_rates"] = (time.time(), {"date": "28.10.2026", "rates": {"USD": 470.0, "RUB": 6.0}})
         self.patch(mp_calc, "mig_rates", lambda: (_ for _ in ()).throw(ValueError("МиГ в тестах выключен")))
         self.addCleanup(lambda: [oh._cache.pop(k, None) for k in ("nbk_rates", "mpc_prod:p1", "mpc_box:wb", "mpc_kgvp:wb")])
         for k in mp_calc.SETTINGS.values():

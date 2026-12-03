@@ -1,5 +1,6 @@
 """Дашборд «Деньги»: прошлый период (уже не меняется) берётся из кэша — МойСклад спрашиваем только про текущий;
 повторный показ — сразу из кэша (свежие данные в фоне)."""
+import time
 import os
 import sys
 import tempfile
@@ -21,7 +22,7 @@ class DashCache(unittest.TestCase):
         self.addCleanup(lambda: (setattr(admin, "_ms_all", saved[0]), setattr(admin, "_profit_rows", saved[1])))
         admin._ms_all = lambda path, flt, **k: calls.append(("all", path, flt)) or []
         admin._profit_rows = lambda a, b: calls.append(("prof", a, b)) or []
-        oh._cache["adm_order_states"] = (9e18, {"states": []})
+        oh._cache["adm_order_states"] = (time.time(), {"states": []})
         self.addCleanup(lambda: [oh._cache.pop(k) for k in list(oh._cache) if k.startswith(("dq:", "dp:", "adm_order_states"))])
         today = datetime.now(oh.ALMATY).strftime("%Y-%m-%d")
         week = (datetime.now(oh.ALMATY) - timedelta(days=7)).strftime("%Y-%m-%d")

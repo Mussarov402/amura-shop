@@ -278,8 +278,10 @@ _names = {}                   # id товара/услуги -> (названи�
 
 
 def cached(key, ttl, fn):
+    """Кэш в памяти. Метка из будущего (часы сервера убегали вперёд — после разморозки VPS 03.12.2026) — устаревшая,
+    иначе данные «застывают», пока реальное время её не догонит."""
     v = _cache.get(key)
-    if v and time.time() - v[0] < ttl:
+    if v and 0 <= time.time() - v[0] < ttl:
         return v[1]
     val = fn()
     _cache[key] = (time.time(), val)
@@ -562,7 +564,7 @@ def panel_search(q, limit=30):
 def panel_item(pid):
     """Товар для заказа из системы, если его нет в живом каталоге: из найденных поиском или прямо из МойСклад."""
     hit = _panel_extra.get(pid)
-    if hit and time.time() - hit[0] < 3600:
+    if hit and 0 <= time.time() - hit[0] < 3600:
         return hit[1]
     if not re.fullmatch(r"[0-9a-f-]{36}", str(pid or "")):
         return None
@@ -600,7 +602,7 @@ def refresh(max_age):
     """Обновляет кэш: карточки раз в 10 минут, остатки — когда данные старше max_age."""
     with _live_lock:
         v = _cache.get("live")
-        if v and time.time() - v[0] < max_age:
+        if v and 0 <= time.time() - v[0] < max_age:
             return v[1]
         products = cached("products", 600, _products)
         try:
@@ -674,7 +676,7 @@ bg.start(_probe)
 def live(max_age=LIVE_TTL):
     _last_hit[0] = time.time()
     v = _cache.get("live")
-    if v and time.time() - v[0] < max_age:
+    if v and 0 <= time.time() - v[0] < max_age:
         return v[1]
     if v and max_age >= LIVE_TTL:         # посетитель не ждёт МойСклад: отдаём последние данные, обновляем в фоне
         if not _live_lock.locked():
@@ -1119,7 +1121,7 @@ def mark_retail(cid):
 def find_or_create_agent(name, phone, telegram, city):
     ck = phone[-10:] if phone else "@" + telegram.lower()
     hit = _agents.get(ck)
-    if hit and time.time() - hit[0] < 3600:
+    if hit and 0 <= time.time() - hit[0] < 3600:
         return hit[1]
     aid = _find_or_create_agent(name, phone, telegram, city)
     _agents[ck] = (time.time(), aid)
@@ -1989,7 +1991,7 @@ _live = {}     # cid -> (время, cid главной карточки)
 def live_cid(cid):
     """Карточку-дубль, сведённую в архив («Дубль → Имя (id)»), заменяет главной — чтобы вход и заказы шли туда."""
     hit = _live.get(cid)
-    if hit and time.time() - hit[0] < 3600:
+    if hit and 0 <= time.time() - hit[0] < 3600:
         return hit[1]
     try:
         cp = ms("GET", f"/entity/counterparty/{cid}")
