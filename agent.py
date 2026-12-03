@@ -2144,7 +2144,7 @@ def price_auto(kind, ch, p):
     step = abs(new - c["price"]) / c["price"] * 100 if c["price"] else 100
     if step > STEP_PCT:
         return False, f"шаг {step:.1f} % — больше {STEP_PCT} %"
-    if time.time() - (c["last_change"] or 0) < GAP:
+    if 0 <= time.time() - (c["last_change"] or 0) < GAP:
         return False, "цену этого товара меняли меньше суток назад"
     return True, f"в коридоре {round(c['lower'])}–{round(c['upper'])} ₸, шаг {step:.1f} %"
 

@@ -560,7 +560,7 @@ def ensure(m, force=False):
     s = snapshot(m)
     cur = m == month_key(_now())
     stale = (s is None or force or s.get("sig") != _sig(conf())
-             or (cur and time.time() - (s.get("at") or 0) > FRESH))
+             or (cur and not 0 <= time.time() - (s.get("at") or 0) <= FRESH))      # метка из будущего (часы сервера) — тоже пересчёт
     if not stale:
         return False
     with _lock:

@@ -576,7 +576,7 @@ def sync_cost(force=False):
     """Себестоимость остатков из отчёта «Остатки» МойСклад (только GET) — не чаще раза в COST_EVERY."""
     with db() as d:
         r = d.run("SELECT last_ok FROM ms_sync WHERE entity='cost'", one=True)
-    if not force and r and r[0] and time.time() - r[0] < COST_EVERY:
+    if not force and r and r[0] and 0 <= time.time() - r[0] < COST_EVERY:
         return "свежая"
     rows = _stock_all()
     _save_cost(rows)

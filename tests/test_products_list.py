@@ -1,4 +1,5 @@
 """«Товары на сайте»: товары без остатка видны выключенными, общий переключатель скрывает или показывает все найденные."""
+import time
 import json
 import os
 import sys
@@ -20,7 +21,7 @@ it = lambda pid, brand="Anua", qty=3: {"id": pid, "code": pid, "name": "Това
 class ProductsList(unittest.TestCase):
     def setUp(self):
         self.live = {"items": [it("a"), it("b", "Celimax")], "hiddenItems": [it("c")], "outItems": [it("d", qty=0)]}
-        oh._cache["live"] = (9e18, self.live)
+        oh._cache["live"] = (time.time(), self.live)
         oh._cache.pop("gone", None)
         with mirror.db() as d:
             d.run("DELETE FROM ms_product")
