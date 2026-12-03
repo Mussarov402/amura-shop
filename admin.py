@@ -1016,6 +1016,47 @@ def _agent_city(ag):
     return c[:40]
 
 
+@bp.get("/admin/api/orders/<number>/suppliers")
+@need("orders")
+def order_suppliers(number):
+    """Блок «У поставщиков» в заказе: кто, что, статус (ждём / готовит / нет / забрали)."""
+    import sup_orders
+    return jsonify(ok=True, items=[sup_orders.view(x) for x in sup_orders.for_order(number)], states=sup_orders.STATES)
+
+
+@bp.post("/admin/api/sup-orders/<int:oid>/state")
+@need("orders")
+def sup_order_state(oid):
+    """Сосед ответил по телефону — менеджер отмечает «готовит» или «нет в наличии»."""
+    import sup_orders
+    try:
+        x = sup_orders.set_status(oid, (request.get_json(silent=True) or {}).get("status"), (who() or {}).get("name") or "менеджер")
+    except ValueError as e:
+        return jsonify(ok=False, error=str(e)), 400
+    return jsonify(ok=True, item=sup_orders.view(x))
+
+
+@bp.post("/admin/api/sup-orders/<int:oid>/picked")
+@need("orders")
+def sup_order_picked(oid):
+    """«Забрал у поставщика» → приёмка в МойСклад по цене поставщика (только по нажатию)."""
+    import sup_orders
+    try:
+        x = sup_orders.picked(oid, (who() or {}).get("name") or "")
+    except ValueError as e:
+        return jsonify(ok=False, error=str(e)), 400
+    oh._cache.pop("adm_orders", None)
+    return jsonify(ok=True, item=sup_orders.view(x))
+
+
+@bp.get("/admin/api/sup-orders/pickup")
+@need("orders")
+def sup_pickup():
+    """Лист «Забрать сегодня»: по поставщикам — адрес, контакт, позиции, номера заказов."""
+    import sup_orders
+    return jsonify(ok=True, groups=sup_orders.pickup())
+
+
 @bp.get("/admin/api/orders/filters")
 @need("orders")
 def order_filters():

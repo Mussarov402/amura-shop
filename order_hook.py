@@ -986,13 +986,14 @@ def catalog_route():
             return jsonify(error=str(e)[:200]), 502
         data = v[1]                        # МойСклад не ответил — отдаём последние данные
     ws = False if request.args.get("mode") == "retail" else is_wholesale(session_cid())   # розничный сайт — всегда розница
-    if request.args.get("mode") != "retail":                    # опт: товары поставщиков («под заказ»), если владелец включил
-        try:
-            import suppliers
-            if suppliers.live_on():
-                data = suppliers.augment(data)
-        except Exception as e:
-            print("Поставщики: каталог опта без них:", str(e)[:200], flush=True)
+    try:
+        import suppliers                                          # товары соседей «под заказ» — отдельные выключатели опта и розницы
+        if request.args.get("mode") != "retail" and suppliers.live_on():
+            data = suppliers.augment(data)
+        elif request.args.get("mode") == "retail" and suppliers.retail_on():
+            data = suppliers.augment_retail(data)
+    except Exception as e:
+        print("Поставщики: каталог без них:", str(e)[:200], flush=True)
     closed = not site_on("rtl" if request.args.get("mode") == "retail" else "opt")
     try:
         import sources
@@ -1026,7 +1027,11 @@ def catalog_route():
     if hit and hit[0] is data:
         body = hit[1]
     else:
-        raw = json.dumps({"updated": data["updated"], "wholesale": ws, "items": view_items(data["items"], ws)} | ({"poNote": data["poNote"]} if data.get("poNote") else {}) | ({"closed": SITE_CLOSED} if closed else {}) | ({"promo": True} if promo else {}) | ({"minOrder": mn} if mn else {}) | ({"maxQty": mx} if request.args.get("mode") == "retail" else {}) | ({"cardPay": True} if card else {}) | ({"kaspiPay": True} if kaspi else {}) | hits,
+        its = view_items(data["items"], ws)
+        if data.get("supRetail"):                                 # розница: поставщик скрыт — без sup и его цены
+            import suppliers
+            its = suppliers.public_retail(its)
+        raw = json.dumps({"updated": data["updated"], "wholesale": ws, "items": its} | ({"poNote": data["poNote"]} if data.get("poNote") else {}) | ({"supRetail": True} if data.get("supRetail") else {}) | ({"closed": SITE_CLOSED} if closed else {}) | ({"promo": True} if promo else {}) | ({"minOrder": mn} if mn else {}) | ({"maxQty": mx} if request.args.get("mode") == "retail" else {}) | ({"cardPay": True} if card else {}) | ({"kaspiPay": True} if kaspi else {}) | hits,
                          ensure_ascii=False, separators=(",", ":")).encode()
         body = (raw, gzip.compress(raw, 6))
         _cache[ck] = (data, body)
@@ -1277,6 +1282,15 @@ def _sup_cost(item):
         return 0
 
 
+def _sup_exp(item):
+    try:
+        import suppliers
+        o = suppliers.offers().get(suppliers._bar(item.get("barcode")))
+        return o.get("expiry") or "" if o else ""
+    except Exception:
+        return ""
+
+
 def _panel_comment(d, panel):
     """Комментарий менеджера к заказу — только для заказов из системы AMURA (panel=True); у сайта описание прежнее."""
     if not panel:
@@ -1319,10 +1333,13 @@ def order_core(d, key, ip, me, source="с сайта", panel=False, paid=None):
             return dict(ok=False, error="Склад сейчас не отвечает, попробуйте через минуту"), 503
         cat = {i["id"]: i for i in v[1]["items"]}
     sup_on = False
-    if not retail_req and not panel and not paid:                  # опт: товары поставщиков (остаток у нас + у поставщика)
+    if not panel:                                                   # товары поставщиков (остаток у нас + у соседа)
         try:
             import suppliers
-            if suppliers.live_on():
+            if retail_req and suppliers.retail_on():                # розница: все способы доставки (забираем и отправляем вместе)
+                cat = {i["id"]: i for i in suppliers.augment_retail(live(max_age=60))["items"]}
+                sup_on = True
+            elif not retail_req and not paid and suppliers.live_on():   # опт: только наш курьер по Алматы
                 cat = {i["id"]: i for i in suppliers.augment(live(max_age=60))["items"]}
                 sup_on = suppliers.partner_ok(ship, city)
         except Exception as e:
@@ -1349,10 +1366,18 @@ def order_core(d, key, ip, me, source="с сайта", panel=False, paid=None):
     if paid:                                                        # оплачено — состав и цены из черновика, остаток проверяем сейчас
         short = []
         for l in paid["lines"]:
-            stock = int((cat.get(l["id"]) or {}).get("qty") or 0)
+            item = cat.get(l["id"]) or {}
+            stock = int(item.get("qty") or 0)
             if stock < l["qty"]:
                 short.append(f"{l['name']}: нужно {l['qty']}, в наличии {max(stock, 0)}")
-            lines.append({"id": l["id"], "name": l["name"], "qty": l["qty"], "price": l["price"], "reserve": min(l["qty"], max(stock, 0))})
+            line = {"id": l["id"], "name": l["name"], "qty": l["qty"], "price": l["price"], "reserve": min(l["qty"], max(stock, 0))}
+            if "own" in item and sup_on:                            # оплачено, а часть — у соседа: резерв только на наше
+                own = max(int(item.get("own") or 0), 0)
+                line["reserve"] = min(l["qty"], own)
+                if l["qty"] > own:
+                    line.update(sup=item.get("sup"), sup_qty=l["qty"] - own, sup_cost=_sup_cost(item), bar=item.get("barcode") or "",
+                                sup_exp=_sup_exp(item))
+            lines.append(line)
         if short:
             return dict(ok=False, error="Не хватает товара — " + "; ".join(short), short=True), 409
     for p in ([] if paid else (d.get("items") or [])[:1000 if panel else 200]):
@@ -1388,7 +1413,8 @@ def order_core(d, key, ip, me, source="с сайта", panel=False, paid=None):
         if "own" in item:                                           # часть сверх нашего остатка — у поставщика, резерв только на наше
             line["reserve"] = min(qty, max(own, 0))
             if qty > max(own, 0):
-                line.update(sup=item.get("sup"), sup_qty=qty - max(own, 0), sup_cost=_sup_cost(item))
+                line.update(sup=item.get("sup"), sup_qty=qty - max(own, 0), sup_cost=_sup_cost(item), bar=item.get("barcode") or "",
+                            sup_exp=_sup_exp(item))
         lines.append(line)
     if not lines:
         return dict(ok=False, error="Корзина пуста или товаров нет в наличии"), 400
@@ -1488,11 +1514,16 @@ def order_core(d, key, ip, me, source="с сайта", panel=False, paid=None):
             log_order_consent(number, "" if paid else ip, me or agent, "rtl" if retail else "opt", device=not paid)   # после оплаты — запрос платёжки, не клиента
         except Exception as e:
             print("Журнал согласий: не записано для заказа", number, str(e)[:150], flush=True)
-    if sup_tg:
+    if sup_tg:                                    # у соседей: запись в «У поставщиков», соседу — Telegram с кнопками, владельцу — сводка
         try:
-            tg("sendMessage", chat_id=OWNER, text=f"🧺 Заказ № {number} (опт): {sup_tg}")
+            import sup_orders
+            sup_orders.create(number, lines, "retail" if retail else "opt")
         except Exception as e:
-            print("Поставщики: сообщение владельцу не ушло:", str(e)[:200], flush=True)
+            print("Поставщики: заказ у соседей не оформлен:", str(e)[:200], flush=True)
+            try:
+                tg("sendMessage", chat_id=OWNER, text=f"🧺 Заказ № {number}: {sup_tg}")
+            except Exception:
+                pass
     if retail and isinstance(d.get("news"), bool):
         try:                                      # галочка не отмечена — прежнее «да» не снимаем (отказаться — через менеджера, в карточке клиента)
             if d["news"] or get_news(phone) is None:
@@ -1853,6 +1884,10 @@ def tg_webhook(secret):
         return "", 403
     u = request.get_json(silent=True) or {}
     if u.get("callback_query"):
+        if str(u["callback_query"].get("data") or "").startswith("sup:"):     # сосед-поставщик: «Есть, готовлю» / «Нет в наличии»
+            import sup_orders
+            sup_orders.on_callback(u["callback_query"])
+            return "", 200
         handle_owner_callback(u["callback_query"])
         return "", 200
     msg = u.get("message") or {}
@@ -1886,6 +1921,17 @@ def tg_webhook(secret):
             tg("sendMessage", chat_id=OWNER, text=f"✅ В команду добавлен: {st['name']}" + (f" (@{st['username']})" if st["username"] else ""))
         else:
             tg("sendMessage", chat_id=chat, text="Приглашение недействительно или устарело. Попросите владельца создать новое.")
+        return "", 200
+    pm = re.match(r"^/start\s+sup_([A-Za-z0-9]{10,40})$", text.strip())
+    if pm:                                           # сосед-поставщик подключает Telegram по ссылке из «Поставщиков»
+        import suppliers
+        nm = suppliers.bind_tg(pm.group(1), chat)
+        if nm:
+            tg("sendMessage", chat_id=chat, text=f"Готово ✅ Вы подключены к AMURA как поставщик «{nm}». Сюда будут приходить заказы: "
+               "что приготовить и к какому времени. Отвечайте кнопками под сообщением.")
+            tg("sendMessage", chat_id=OWNER, text=f"✅ Поставщик «{nm}» подключил Telegram — заказы будут приходить ему с кнопками.")
+        else:
+            tg("sendMessage", chat_id=chat, text="Ссылка недействительна или уже использована. Попросите AMURA прислать новую.")
         return "", 200
     am = re.match(r"^/start\s+adm_([A-Za-z0-9]{20,40})$", text.strip())
     if am:

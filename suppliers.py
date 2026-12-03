@@ -55,11 +55,19 @@ def db():
         d.run("CREATE TABLE IF NOT EXISTS sup_review (sup_id INTEGER, barcode TEXT, state TEXT, product_id TEXT DEFAULT '',"
               " at DOUBLE PRECISION, PRIMARY KEY (sup_id, barcode))")      # added / hidden
         d.c.commit()
+        # 02.12.2026: Telegram соседа (заказы с кнопками), адрес (лист «Забрать сегодня»), срок годности у предложения
+        for t, col in (("supplier", "tg_chat TEXT DEFAULT ''"), ("supplier", "tg_code TEXT DEFAULT ''"), ("supplier", "address TEXT DEFAULT ''"),
+                       ("sup_item", "expiry TEXT DEFAULT ''")):
+            try:
+                d.run(f"ALTER TABLE {t} ADD COLUMN {col}")
+                d.c.commit()
+            except Exception:
+                d.c.rollback()                               # колонка уже есть
         _ready[0] = True
     return d
 
 
-COLS = "id, name, contact, markup, discount, src, url, secret, price_type, active, created, synced, error, ms_agent"
+COLS = "id, name, contact, markup, discount, src, url, secret, price_type, active, created, synced, error, ms_agent, tg_chat, tg_code, address"
 
 
 def _row(r):
@@ -135,7 +143,8 @@ def sale_price(cost, markup=DEFAULT_MARKUP, discount=0, f=None):
 HEADS = {"barcode": ("штрихкод", "штрих-код", "штрих код", "barcode", "ean", "шк"),
          "name": ("название", "наименование", "товар", "name"),
          "stock": ("остаток", "остатки", "количество", "кол-во", "stock", "qty"),
-         "price": ("цена", "price", "стоимость")}
+         "price": ("цена", "price", "стоимость"),
+         "expiry": ("срок", "годен", "expiry", "exp")}             # необязательная: срок годности
 
 
 def _num(v):
@@ -169,8 +178,11 @@ def parse_rows(rows):
         b = _bar(cell("barcode"))
         if not b:
             continue
+        exp = cell("expiry")
+        if hasattr(exp, "strftime"):                      # Excel отдаёт дату объектом
+            exp = exp.strftime("%d.%m.%Y")
         out[b] = {"barcode": b, "name": str(cell("name") or "").strip()[:200], "stock": max(_num(cell("stock")), 0) if idx["stock"] is not None else 0,
-                  "price": _num(cell("price"))}
+                  "price": _num(cell("price")), "expiry": str(exp or "").strip()[:20]}
     return list(out.values())
 
 
@@ -238,8 +250,8 @@ def store(sid, items):
     with db() as d:
         d.run("DELETE FROM sup_item WHERE sup_id=%s", (sid,))
         for it in items:
-            d.run("INSERT INTO sup_item (sup_id, barcode, name, stock, price, updated) VALUES (%s,%s,%s,%s,%s,%s)",
-                  (sid, it["barcode"], it["name"], it["stock"], it["price"], now))
+            d.run("INSERT INTO sup_item (sup_id, barcode, name, stock, price, updated, expiry) VALUES (%s,%s,%s,%s,%s,%s,%s)",
+                  (sid, it["barcode"], it["name"], it["stock"], it["price"], now, it.get("expiry") or ""))
         d.run("UPDATE supplier SET synced=%s, error='' WHERE id=%s", (now, sid))
 
 
@@ -300,16 +312,16 @@ def match(sid=None):
     ours = our_items()
     sups = {s["id"]: s for s in all_suppliers()}
     with db() as d:
-        q = "SELECT sup_id, barcode, name, stock, price FROM sup_item" + (" WHERE sup_id=%s" if sid else "")
+        q = "SELECT sup_id, barcode, name, stock, price, expiry FROM sup_item" + (" WHERE sup_id=%s" if sid else "")
         rows = d.run(q, (int(sid),) if sid else (), many=True) or []
         rev = {(a, b): (st, pid) for a, b, st, pid in d.run("SELECT sup_id, barcode, state, product_id FROM sup_review", many=True) or []}
     f = fees()
     matched, review = [], []
-    for sup_id, bar, name, stock, price in rows:
+    for sup_id, bar, name, stock, price, exp in rows:
         s = sups.get(sup_id)
         if not s:
             continue
-        x = {"sup": sup_id, "supName": s["name"], "barcode": bar, "name": name, "stock": stock, "cost": price,
+        x = {"sup": sup_id, "supName": s["name"], "barcode": bar, "name": name, "stock": stock, "cost": price, "expiry": exp or "",
              "price": sale_price(price, s["markup"], s["discount"], f)}
         it = ours.get(bar)
         if it:
@@ -346,12 +358,12 @@ def offers():
     sups = {s["id"]: s for s in all_suppliers() if s["active"]}
     f, out = fees(), {}
     with db() as d:
-        rows = d.run("SELECT sup_id, barcode, name, stock, price FROM sup_item WHERE stock > 0 AND price > 0", many=True) or []
-    for sid, bar, name, stock, cost in rows:
+        rows = d.run("SELECT sup_id, barcode, name, stock, price, expiry FROM sup_item WHERE stock > 0 AND price > 0", many=True) or []
+    for sid, bar, name, stock, cost, exp in rows:
         s = sups.get(sid)
         if not s:
             continue
-        o = {"sup": sid, "supName": s["name"], "qty": int(stock), "cost": cost, "name": name,
+        o = {"sup": sid, "supName": s["name"], "qty": int(stock), "cost": cost, "name": name, "expiry": exp or "", "discount": s["discount"],
              "price": sale_price(cost, s["markup"], s["discount"], f)}
         if bar not in out or cost < out[bar]["cost"]:
             out[bar] = o
@@ -392,6 +404,76 @@ def augment(data):
     return v
 
 
+RTL_NOTE_DEFAULT = "под заказ, +1 день"
+_aug_r = {"data": None, "t": 0.0, "v": None}
+
+
+def retail_on():
+    """Товары поставщиков на рознице amura.kz — отдельный выключатель владельца, по умолчанию ВЫКЛ (02.12.2026)."""
+    try:
+        if not modules.enabled(MOD):
+            return False
+        with db() as d:
+            return inbox.get_setting(d, "sup_retail", "0") == "1"
+    except Exception:
+        return False
+
+
+def rtl_pct():
+    """Розничная наценка, % к цене соседа — для товаров без нашей розничной цены. Пусто — такие на рознице не показываем."""
+    with db() as d:
+        v = (inbox.get_setting(d, "sup_rtl_pct", "") or "").strip()
+    try:
+        return float(v) if v else None
+    except ValueError:
+        return None
+
+
+def rtl_note():
+    with db() as d:
+        return inbox.get_setting(d, "sup_rtl_note", RTL_NOTE_DEFAULT) or RTL_NOTE_DEFAULT
+
+
+def augment_retail(data):
+    """Розница: own — наш остаток, pq — у соседа, po — «под заказ» (у нас 0), qty = own + pq. Розничная цена — наша rtl;
+    нет её — по формуле с розничной наценкой (пусто — товар соседа не показываем). sup — только для заказа (сайту не отдаём)."""
+    import sup_orders
+    if _aug_r["data"] is data and time.time() - _aug_r["t"] < 60:
+        return _aug_r["v"]
+    off, pct, f = offers(), rtl_pct(), fees()
+    items, seen = [], set()
+    for it in list(data.get("items") or []) + list(data.get("outItems") or []):
+        o = off.get(_bar(it.get("barcode")))
+        own = max(int(it.get("qty") or 0), 0)
+        seen.add(it["id"])
+        rtl = it.get("rtl") or 0
+        if o and rtl <= 0:
+            rtl = sup_orders.retail_price(o["cost"], pct, o.get("discount") or 0, f)
+        if o and rtl > 0:
+            items.append(dict(it) | {"own": own, "pq": o["qty"], "qty": own + o["qty"], "po": own <= 0, "sup": o["sup"], "rtl": rtl})
+        elif own > 0:
+            items.append(it)
+    with db() as d:
+        added = d.run("SELECT sup_id, barcode, product_id FROM sup_review WHERE state='added' AND product_id != ''", many=True) or []
+    for _, bar, pid in added:
+        o = off.get(bar)
+        if pid in seen or not o:
+            continue
+        rtl = sup_orders.retail_price(o["cost"], pct, o.get("discount") or 0, f)
+        if rtl > 0:
+            items.append({"id": pid, "name": o["name"], "brand": "", "group": "", "code": "", "article": "", "country": "", "barcode": bar,
+                          "qty": o["qty"], "own": 0, "pq": o["qty"], "po": True, "sup": o["sup"], "opt": 0, "mid": 0, "box": 0,
+                          "boxQty": 0, "rtl": rtl, "img": None, "updated": "", "isNew": False})
+    v = dict(data) | {"items": items, "poNote": rtl_note(), "supRetail": True}
+    _aug_r.update(data=data, t=time.time(), v=v)
+    return v
+
+
+def public_retail(items):
+    """Что уходит на amura.kz: без поставщика и его цены (продавец скрыт)."""
+    return [{k: v for k, v in i.items() if k not in ("sup", "cost")} for i in items]
+
+
 def partner_ok(ship, city):
     """Позиции поставщиков — только наш курьер по Алматы в течение дня (решение владельца 05.11.2026)."""
     try:
@@ -430,7 +512,8 @@ def _public(s):
         n = d.run("SELECT COUNT(*) FROM sup_item WHERE sup_id=%s", (s["id"],), one=True)[0]
     return {"id": s["id"], "name": s["name"], "contact": s["contact"], "markup": s["markup"], "discount": s["discount"],
             "src": s["src"], "srcName": SOURCES.get(s["src"], s["src"]), "url": s["url"], "token": mask(s["secret"]),
-            "priceType": s["price_type"], "active": bool(s["active"]), "synced": s["synced"], "error": s["error"], "items": n}
+            "priceType": s["price_type"], "active": bool(s["active"]), "synced": s["synced"], "error": s["error"], "items": n,
+            "address": s.get("address") or "", "tg": bool(s.get("tg_chat"))}
 
 
 @bp.get("/admin/api/suppliers")
@@ -441,7 +524,8 @@ def route_list():
     matched, review = match()
     return jsonify(ok=True, suppliers=[_public(s) for s in all_suppliers()], fees=fees(),
                    feeNames={k: v[0] for k, v in FEES.items()}, note=note(), sources=SOURCES,
-                   matched=matched[:500], review=review[:500], counts={"matched": len(matched), "review": len(review)}, live=live_on())
+                   matched=matched[:500], review=review[:500], counts={"matched": len(matched), "review": len(review)}, live=live_on(),
+                   retail=retail_on(), rtlPct=rtl_pct(), rtlNote=rtl_note())
 
 
 def _clean(b, old=None):
@@ -463,6 +547,7 @@ def _clean(b, old=None):
     if src == "sheet" and not url.startswith("https://"):
         raise ValueError("Вставьте ссылку на таблицу (https://…)")
     v = {"name": name, "contact": str(b.get("contact", old.get("contact", "")) or "").strip()[:200], "markup": markup,
+         "address": str(b.get("address", old.get("address", "")) or "").strip()[:200],
          "discount": discount, "src": src, "url": url if src == "sheet" else "",
          "price_type": str(b.get("priceType", old.get("price_type", "")) or "").strip()[:80],
          "active": 1 if b.get("active", bool(old.get("active", 1))) else 0}
@@ -485,9 +570,9 @@ def route_new():
         return jsonify(ok=False, error=str(e)), 400
     v.setdefault("secret", "")
     with db() as d:
-        sid = d.run("INSERT INTO supplier (name, contact, markup, discount, src, url, secret, price_type, active, created) "
-                    "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)", (v["name"], v["contact"], v["markup"], v["discount"], v["src"], v["url"],
-                                                            v["secret"], v["price_type"], v["active"], time.time()), ins=True)
+        sid = d.run("INSERT INTO supplier (name, contact, markup, discount, src, url, secret, price_type, active, created, address) "
+                    "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)", (v["name"], v["contact"], v["markup"], v["discount"], v["src"], v["url"],
+                                                               v["secret"], v["price_type"], v["active"], time.time(), v["address"]), ins=True)
     return jsonify(ok=True, id=sid)
 
 
@@ -565,8 +650,24 @@ def route_settings():
             inbox.set_setting(d, "sup_note", str(b["note"] or "").strip()[:60] or NOTE_DEFAULT)
         if "live" in b:
             inbox.set_setting(d, "sup_live", "1" if b["live"] else "0")
-    _offers["t"] = _aug["t"] = 0.0
-    return jsonify(ok=True, fees=fees(), note=note(), live=live_on())
+        if "retail" in b:
+            inbox.set_setting(d, "sup_retail", "1" if b["retail"] else "0")
+        if "rtlPct" in b:
+            v = str(b["rtlPct"] if b["rtlPct"] is not None else "").strip().replace(",", ".")
+            if v:
+                try:
+                    p = float(v)
+                except ValueError:
+                    return jsonify(ok=False, error="Розничная наценка — число, %"), 400
+                if not 0 <= p <= 500:
+                    return jsonify(ok=False, error="Розничная наценка — от 0 до 500 %"), 400
+                v = f"{p:g}"
+            inbox.set_setting(d, "sup_rtl_pct", v)
+        if "rtlNote" in b:
+            inbox.set_setting(d, "sup_rtl_note", str(b["rtlNote"] or "").strip()[:60] or RTL_NOTE_DEFAULT)
+    _offers["t"] = _aug["t"] = _aug_r["t"] = 0.0
+    oh._cache.pop("catalog_json", None)
+    return jsonify(ok=True, fees=fees(), note=note(), live=live_on(), retail=retail_on(), rtlPct=rtl_pct(), rtlNote=rtl_note())
 
 
 @bp.post("/admin/api/suppliers/review")
@@ -600,3 +701,47 @@ def route_review():
         d.run("INSERT INTO sup_review (sup_id, barcode, state, product_id, at) VALUES (%s,%s,%s,%s,%s)",
               (sid, bar, "added" if act == "add" else "hidden", pid, time.time()))
     return jsonify(ok=True, productId=pid)
+
+
+# ---------- Telegram соседа ----------
+@bp.post("/admin/api/suppliers/<int:sid>/tg")
+def route_tg(sid):
+    """«Подключить Telegram»: одноразовая ссылка на бота t.me/<бот>?start=sup_<код>; DELETE — отключить."""
+    _, err = _owner()
+    if err:
+        return err
+    if not get(sid):
+        return jsonify(ok=False, error="Поставщик не найден"), 404
+    import secrets
+    code = secrets.token_urlsafe(18).replace("-", "a").replace("_", "b")[:24]
+    with db() as d:
+        d.run("UPDATE supplier SET tg_code=%s WHERE id=%s", (code, sid))
+    try:
+        bot = oh.tg("getMe")["result"]["username"] if oh.BOT else ""
+    except Exception:
+        bot = ""
+    if not bot:
+        return jsonify(ok=False, error="Бот Telegram не настроен на сервере"), 503
+    return jsonify(ok=True, link=f"https://t.me/{bot}?start=sup_{code}")
+
+
+@bp.delete("/admin/api/suppliers/<int:sid>/tg")
+def route_tg_off(sid):
+    _, err = _owner()
+    if err:
+        return err
+    with db() as d:
+        d.run("UPDATE supplier SET tg_chat='', tg_code='' WHERE id=%s", (sid,))
+    return jsonify(ok=True)
+
+
+def bind_tg(code, chat):
+    """Сосед открыл ссылку: привязываем его чат к поставщику (код одноразовый). → название поставщика или None."""
+    if not code:
+        return None
+    with db() as d:
+        r = d.run("SELECT id, name FROM supplier WHERE tg_code=%s", (code,), one=True)
+        if not r:
+            return None
+        d.run("UPDATE supplier SET tg_chat=%s, tg_code='' WHERE id=%s", (str(chat), r[0]))
+    return r[1]
