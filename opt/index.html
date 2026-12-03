@@ -616,7 +616,7 @@ function applyData(data){
     ...("rtl" in i ? { opt: i.rtl, mid: 0, box: 0, fx: null } : {}), stock, qty: MAXQ ? Math.min(stock, MAXQ) : stock,
     img: i.img && !/^(https?:)?\//.test(i.img) ? "/" + i.img : i.img }; }) };
   WS = !!data.wholesale;
-  PO_NOTE = !RETAIL && data.poNote ? data.poNote : "";   // опт: товары поставщиков — «под заказ» (у нас 0, есть у партнёра)
+  PO_NOTE = (!RETAIL || data.supRetail) && data.poNote ? data.poNote : "";   // товары поставщиков — «под заказ» (у нас 0, есть у партнёра); розница — только при выключателе «Показывать на рознице» (supRetail)
   ALL = (data.items || []).filter(i => i.qty > 0 && i.opt > 0);
   ALL.forEach(i => { if(typeof i.desc === "string"){ DESC[i.id] = i.desc; INCI[i.id] = i.inci || ""; } else if(i.id in DESC){ i.desc = DESC[i.id]; i.inci = INCI[i.id] || ""; } });
   $("#meta").dataset.upd = data.updated || "";
@@ -751,7 +751,7 @@ function cardHTML(it){
     <div class="act">${buyHTML(it)}</div>
   </article>`;
 }
-const poHTML = it => !RETAIL && it.po && PO_NOTE ? `<div class="stock">${esc(PO_NOTE.charAt(0).toUpperCase() + PO_NOTE.slice(1))}</div>` : "";
+const poHTML = it => it.po && PO_NOTE ? `<div class="stock">${esc(PO_NOTE.charAt(0).toUpperCase() + PO_NOTE.slice(1))}</div>` : "";
 /* ===== Избранное (хранится на устройстве) ===== */
 let FAV = load("amura-fav", []);
 const HEART = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-9.2-9.4C1.6 7.6 3.9 4.5 7.2 4.5c2 0 3.4 1.1 4.8 2.8 1.4-1.7 2.8-2.8 4.8-2.8 3.3 0 5.6 3.1 4.4 6.6-1.7 4.8-9.2 9.4-9.2 9.4Z"/></svg>';

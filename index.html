@@ -453,6 +453,8 @@ form.co{display:grid;gap:12px;padding-top:6px}
 .rpc-brand{display:flex;align-items:center;gap:4px;margin-top:2px;font-size:11.5px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;line-height:1.3;min-width:0}
 .rpc-brand span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .rpc-brand .rpc-ok{width:14px;height:14px;margin:0}
+/* товар соседнего бутика «под заказ, +1 день» (выключатель «Показывать на рознице») — бейдж как «Новинка», внизу фото */
+.rpc .thumb .tag.po{top:auto;bottom:8px;background:var(--surface);color:var(--green-2);border:1px solid var(--line)}
 /* Розничный сайт: оформление заказа как на WB (только розница amura.kz, вставляет make_shop.py) */
 #viewCart .narrow.rwide{max-width:1080px}
 #drawerTitle .rsub{display:block;font-family:inherit;font-size:13.5px;font-weight:600;color:var(--muted);margin-top:2px}
@@ -689,6 +691,8 @@ input,select,textarea{font-size:16px!important}
 .rkq span{color:var(--muted);font-size:13px}
 .rkq .rpay2{margin-top:8px}
 .btn.rkdanger{background:#B3261E}
+/* товар соседнего бутика «под заказ, +1 день» — строка под названием (только при выключателе «Показывать на рознице») */
+.rpo{font-size:12.5px;font-weight:700;color:var(--green-3);margin-top:2px}
 /* Розничный сайт: отзывы */
 .rpc-rate{font-size:13px;font-weight:700;display:flex;align-items:center;gap:3px}
 .rpc-rate b{color:#E8A317;font-size:14px}.rpc-rate span{color:var(--muted);font-weight:500}
@@ -1049,7 +1053,7 @@ function applyData(data){
     ...("rtl" in i ? { opt: i.rtl, mid: 0, box: 0, fx: null } : {}), stock, qty: MAXQ ? Math.min(stock, MAXQ) : stock,
     img: i.img && !/^(https?:)?\//.test(i.img) ? "/" + i.img : i.img }; }) };
   WS = !!data.wholesale;
-  PO_NOTE = !RETAIL && data.poNote ? data.poNote : "";   // опт: товары поставщиков — «под заказ» (у нас 0, есть у партнёра)
+  PO_NOTE = (!RETAIL || data.supRetail) && data.poNote ? data.poNote : "";   // товары поставщиков — «под заказ» (у нас 0, есть у партнёра); розница — только при выключателе «Показывать на рознице» (supRetail)
   ALL = (data.items || []).filter(i => i.qty > 0 && i.opt > 0);
   ALL.forEach(i => { if(typeof i.desc === "string"){ DESC[i.id] = i.desc; INCI[i.id] = i.inci || ""; } else if(i.id in DESC){ i.desc = DESC[i.id]; i.inci = INCI[i.id] || ""; } });
   $("#meta").dataset.upd = data.updated || "";
@@ -1184,7 +1188,7 @@ function cardHTML(it){
     <div class="act">${buyHTML(it)}</div>
   </article>`;
 }
-const poHTML = it => !RETAIL && it.po && PO_NOTE ? `<div class="stock">${esc(PO_NOTE.charAt(0).toUpperCase() + PO_NOTE.slice(1))}</div>` : "";
+const poHTML = it => it.po && PO_NOTE ? `<div class="stock">${esc(PO_NOTE.charAt(0).toUpperCase() + PO_NOTE.slice(1))}</div>` : "";
 /* ===== Избранное (хранится на устройстве) ===== */
 let FAV = load("amura-fav", []);
 const HEART = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-9.2-9.4C1.6 7.6 3.9 4.5 7.2 4.5c2 0 3.4 1.1 4.8 2.8 1.4-1.7 2.8-2.8 4.8-2.8 3.3 0 5.6 3.1 4.4 6.6-1.7 4.8-9.2 9.4-9.2 9.4Z"/></svg>';
@@ -2425,18 +2429,21 @@ function rateHTML(id){
 }
 /* срок на кнопке «в корзину» (компьютер, как на WB): Алматы — Яндекс «в течение дня» (до 13:00 — сегодня), другие города — СДЭК ~3 дня */
 const MON_R = ["января","февраля","марта","апреля","мая","июня","июля","августа","сентября","октября","ноября","декабря"];
-function whenLabel(){
+function whenLabel(po){   // po — товар соседнего бутика «под заказ»: +1 день (выключатель «Показывать на рознице», PO_NOTE)
   const f = load("amura-form", {}), city = f.city || (AUTH.profile && AUTH.profile.city) || "";
   const now = new Date(Date.now() + (new Date().getTimezoneOffset() + 300) * 60000);    // время Алматы (UTC+5)
-  if(!city || /алмат/i.test(city)) return now.getHours() < 13 ? "Сегодня" : "Завтра";
-  const d = new Date(now.getTime() + 3 * 864e5); return d.getDate() + " " + MON_R[d.getMonth()];
+  const n = (!city || /алмат/i.test(city) ? (now.getHours() < 13 ? 0 : 1) : 3) + (po ? 1 : 0);
+  if(n === 0) return "Сегодня";
+  if(n === 1) return "Завтра";
+  const d = new Date(now.getTime() + n * 864e5); return d.getDate() + " " + MON_R[d.getMonth()];
 }
-const buyLabel = q => q ? `В корзине · ${q}` : whenLabel();
+const isPo = it => !!(PO_NOTE && it && it.po);
+const buyLabel = (q, it) => q ? `В корзине · ${q}` : whenLabel(isPo(it));
 cardHTML = function(it){
   const q = cart[it.id] || 0;
   return `<article class="card rpc" data-id="${esc(it.id)}">
     <div class="rpc-img">${favBtnHTML(it.id)}
-      <button class="thumb" data-open aria-label="${esc(it.name)}">${it.img ? `<img src="${esc(it.img)}" alt="" loading="lazy" decoding="async" width="500" height="500">` : `<span class="ph">${esc((it.brand || it.name || "A").charAt(0))}</span>`}${it.isNew ? '<span class="tag">Новинка</span>' : ""}</button>
+      <button class="thumb" data-open aria-label="${esc(it.name)}">${it.img ? `<img src="${esc(it.img)}" alt="" loading="lazy" decoding="async" width="500" height="500">` : `<span class="ph">${esc((it.brand || it.name || "A").charAt(0))}</span>`}${it.isNew ? '<span class="tag">Новинка</span>' : ""}${isPo(it) ? `<span class="tag po">${esc(PO_NOTE.charAt(0).toUpperCase() + PO_NOTE.slice(1))}</span>` : ""}</button>
       <button type="button" class="rpc-add${q ? " in" : ""}" data-radd aria-label="${q ? `В корзине ${q} шт, добавить ещё` : "В корзину"}">${CART_SVG}${q ? `<em>${q}</em>` : ""}</button>
     </div>
     <div class="rpc-price">${fmt(unitPrice(it, 1))} ₸</div>
@@ -2444,7 +2451,7 @@ cardHTML = function(it){
     <button type="button" class="rpc-name" data-open>${esc(it.name)}</button>
     ${rateHTML(it.id)}
     ${(it.stock ?? it.qty) <= 5 ? `<div class="rpc-low">Осталось ${fmt(it.stock ?? it.qty)} шт</div>` : ""}
-    <button type="button" class="rpc-buy${q ? " in" : ""}" data-radd>${CART_SVG}<span>${esc(buyLabel(q))}</span></button>
+    <button type="button" class="rpc-buy${q ? " in" : ""}" data-radd>${CART_SVG}<span>${esc(buyLabel(q, it))}</span></button>
   </article>`;
 };
 
@@ -2457,7 +2464,7 @@ refreshCard = function(id){
     b.setAttribute("aria-label", q ? `В корзине ${q} шт, добавить ещё` : "В корзину");
   });
   document.querySelectorAll(`.rpc[data-id="${CSS.escape(id)}"] .rpc-buy`).forEach(b => {
-    b.classList.toggle("in", !!q); b.querySelector("span").textContent = buyLabel(q);
+    b.classList.toggle("in", !!q); b.querySelector("span").textContent = buyLabel(q, byId(id));
   });
 };
 
@@ -2540,7 +2547,16 @@ const MAIN0 = [["cdek", "Пункт выдачи СДЭК"]], FAST = [["courier"
 /* самовывоз — только если сервер его отдаёт (выключатель в Настройки → Доставка) */
 const pickOn = () => !!(DLV.opts && (DLV.opts.methods || []).some(m => m.id === "pickup"));
 const MAINF = () => pickOn() ? MAIN0.concat([["pickup", "Самовывоз"]]) : MAIN0;
-const tabsFor = f => isAlm(f) ? MAINF().concat(FAST.filter(t => t[0] !== "express" || !xOff(f))) : [["cdek", "Пункт выдачи СДЭК"]];
+const tabsFor = f => isAlm(f) ? MAINF().concat(FAST.filter(t => t[0] !== "express" || !(xOff(f) || poIn()))) : [["cdek", "Пункт выдачи СДЭК"]];
+/* товары соседних бутиков «под заказ» (только при выключателе «Показывать на рознице» — сервер присылает poNote и supRetail):
+   позиция сверх нашего остатка (own) — срок +1 день, Express недоступен, курьер и самовывоз — с завтра */
+const poLine = l => !!(PO_NOTE && l && l.it && (l.it.po || ("own" in l.it && l.q > (l.it.own || 0))));
+const poIn = () => !!PO_NOTE && lines().some(l => !off.has(l.it.id) && poLine(l));
+const PO_CAP = () => PO_NOTE.charAt(0).toUpperCase() + PO_NOTE.slice(1);
+function slotsFor(){   // окна курьера: с товарами «под заказ» — только с завтрашнего дня
+  const L = (DLV.opts && DLV.opts.slots) || [];
+  return poIn() ? L.filter(s => slotDay(s) !== "Сегодня") : L;
+}
 /* бесплатная доставка — одна сумма на все способы, кроме Express (Настройки → Доставка); помним с прошлого раза, пока не узнали город */
 const FREE = () => { const v = DLV.opts && DLV.opts.freeFrom; if(v !== undefined && v !== null) save("free-all", v); return v ?? load("free-all", 50000); };
 getJSON(`${CONFIG.apiUrl}/delivery/options?city=&sum=0`, 15000).then(o => { if(o && o.freeFrom !== undefined){ save("free-all", o.freeFrom); if(VIEW === "cart") try{ paint(); }catch{} } }).catch(() => {});
@@ -2635,15 +2651,16 @@ function method(id){ return DLV.opts && (DLV.opts.methods || []).find(m => m.id 
 /* срок: СДЭК — по калькулятору (+1 день, пока передаём посылку); курьер по Алматы — выбранный или ближайший интервал */
 function eta(f){
   const o = DLV.opts;
-  if(f.ship === "pickup") return "Самовывоз";
+  if(f.ship === "pickup") return poIn() ? "Самовывоз с завтра" : "Самовывоз";
   if(!o) return "";
   if(f.ship === "express") return "Сегодня, за 1–2 часа";
-  if(f.ship === "courier" && o.almaty){ const s = DLV.slotSel || (o.slots || [])[0]; return s ? `${slotDay(s)}, ${s.from}–${s.to}` : "В течение дня"; }
+  if(f.ship === "courier" && o.almaty){ const s = DLV.slotSel || slotsFor()[0]; return s ? `${slotDay(s)}, ${s.from}–${s.to}` : "В течение дня"; }
   const m = method(f.ship); if(!m || !m.days) return f.ship === "cdek" ? "Пункт выдачи" : "Курьер";
-  return rangeLabel(m.days[0] + 1, m.days[1] + 1);
+  const po = poIn() ? 1 : 0;
+  return rangeLabel(m.days[0] + 1 + po, m.days[1] + 1 + po);
 }
 function whenTxt(f){
-  if(f.ship === "pickup") return "Самовывоз — бесплатно";
+  if(f.ship === "pickup") return poIn() ? "Самовывоз с завтра — бесплатно" : "Самовывоз — бесплатно";
   if(!f.city || !DLV.opts) return f.city ? "Считаем срок доставки…" : "Укажите адрес — покажем срок доставки";
   const e = eta(f);
   return /^\d/.test(e) ? "Доставим " + e : /^(Сегодня|Завтра|Послезавтра)/.test(e) ? "Доставим " + e.charAt(0).toLowerCase() + e.slice(1) : e;
@@ -2664,8 +2681,10 @@ function addrRow(f){
 }
 function slotsHTML(f){
   const o = DLV.opts;
-  if(f.ship !== "courier" || !o || !o.almaty || !(o.slots || []).length) return "";
-  return `<div class="rslots-h">Когда доставить</div><div class="rslots">${o.slots.slice(0, 9).map(s => {
+  const L = slotsFor();
+  if(DLV.slotSel && !L.some(s => s.date === DLV.slotSel.date && s.from === DLV.slotSel.from)) DLV.slotSel = null;   // окно на сегодня, а в заказе товар «под заказ»
+  if(f.ship !== "courier" || !o || !o.almaty || !L.length) return "";
+  return `<div class="rslots-h">Когда доставить</div><div class="rslots">${L.slice(0, 9).map(s => {
     const on = DLV.slotSel && DLV.slotSel.date === s.date && DLV.slotSel.from === s.from;
     return `<button type="button" class="${on ? "on" : ""}" data-rslot="${esc(s.date + "|" + s.from)}"><b>${esc(slotDay(s))}</b><small>${esc(s.from)}–${esc(s.to)}</small></button>`; }).join("")}</div>`;
 }
@@ -2681,6 +2700,8 @@ function provHTML(f){
 function dlvCard(f, t){
   const TB = tabsFor(f), alm = isAlm(f), off = alm && xOff(f), ff = FREE();
   const tab = ([id, name]) => {
+    if(id === "courier" && poIn()) name = "Курьер завтра";   // товары «под заказ» — окна только с завтра
+    if(id === "express" && !off && poIn()) return `<button type="button" role="tab" aria-selected="false" disabled class="roff" title="Express недоступен: в заказе есть товары под заказ">${name}<small>есть товары под заказ</small></button>`;
     if(id === "express" && off){ const x = DLV.opts.express, at = (String(x.next || "").match(/\d{1,2}:\d{2}/) || [""])[0];
       return `<button type="button" role="tab" aria-selected="false" disabled class="roff" title="Express — ${esc(x.hours || "")}${x.next ? ". Откроется " + esc(x.next) : ""}">${name}<small>${at ? "доступен с " + at : "сейчас закрыт"}</small></button>`; }
     const p = id === "pickup" ? 0 : dlvPrice(id, t.goods);
@@ -2775,7 +2796,7 @@ function stepCart(f, all){
           <input type="checkbox" data-rsel aria-label="Выбрать" ${on ? "checked" : ""}></label>
         <div class="rinfo">
           <div class="rprice"><b>${fmt(l.price * l.q)} ₸</b>${l.q > 1 ? `<small>${fmt(l.price)} ₸ / шт</small>` : ""}</div>
-          <div class="rname">${esc(l.it.name)}</div>
+          <div class="rname">${esc(l.it.name)}</div>${poLine(l) ? `<div class="rpo">${esc(PO_CAP())}</div>` : ""}
           <div class="rwhen">${esc(w)}</div>
           <div class="ract"><div class="line rstep" data-id="${esc(l.it.id)}"><div class="stepper"><button data-dec aria-label="Меньше">−</button><input type="number" inputmode="numeric" min="0" max="${l.it.qty}" value="${l.q}" aria-label="Количество"><button data-inc aria-label="Больше">+</button></div></div>
             <button type="button" class="rbuy" data-rbuy>Купить</button></div>
@@ -3180,7 +3201,7 @@ async function submit(){
   if(f.ship !== "pickup" && !f.city) return openSheet();
   if(f.ship === "cdek" && !DLV.pvzSel && !f.address){ fail("Выберите пункт выдачи"); return openSheet(); }
   if(isCour(f.ship) && !f.address){ fail("Укажите адрес доставки"); return openSheet(); }
-  if(f.ship === "courier" && DLV.opts && DLV.opts.almaty && (DLV.opts.slots || []).length && !DLV.slotSel) return fail("Выберите, когда доставить", "[data-rslot]");
+  if(f.ship === "courier" && DLV.opts && DLV.opts.almaty && slotsFor().length && !DLV.slotSel) return fail(poIn() ? "Выберите окно на завтра или позже: в заказе есть товары под заказ" : "Выберите, когда доставить", "[data-rslot]");
   if(t.dlv === null && f.ship !== "pickup") return fail("Считаем доставку — секунду…");
   const shown = t.dlv;
   err.textContent = "";

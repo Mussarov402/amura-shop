@@ -35,3 +35,5 @@
 .rpc-brand{display:flex;align-items:center;gap:4px;margin-top:2px;font-size:11.5px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;line-height:1.3;min-width:0}
 .rpc-brand span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .rpc-brand .rpc-ok{width:14px;height:14px;margin:0}
+/* товар соседнего бутика «под заказ, +1 день» (выключатель «Показывать на рознице») — бейдж как «Новинка», внизу фото */
+.rpc .thumb .tag.po{top:auto;bottom:8px;background:var(--surface);color:var(--green-2);border:1px solid var(--line)}

@@ -19,7 +19,16 @@ const MAIN0 = [["cdek", "Пункт выдачи СДЭК"]], FAST = [["courier"
 /* самовывоз — только если сервер его отдаёт (выключатель в Настройки → Доставка) */
 const pickOn = () => !!(DLV.opts && (DLV.opts.methods || []).some(m => m.id === "pickup"));
 const MAINF = () => pickOn() ? MAIN0.concat([["pickup", "Самовывоз"]]) : MAIN0;
-const tabsFor = f => isAlm(f) ? MAINF().concat(FAST.filter(t => t[0] !== "express" || !xOff(f))) : [["cdek", "Пункт выдачи СДЭК"]];
+const tabsFor = f => isAlm(f) ? MAINF().concat(FAST.filter(t => t[0] !== "express" || !(xOff(f) || poIn()))) : [["cdek", "Пункт выдачи СДЭК"]];
+/* товары соседних бутиков «под заказ» (только при выключателе «Показывать на рознице» — сервер присылает poNote и supRetail):
+   позиция сверх нашего остатка (own) — срок +1 день, Express недоступен, курьер и самовывоз — с завтра */
+const poLine = l => !!(PO_NOTE && l && l.it && (l.it.po || ("own" in l.it && l.q > (l.it.own || 0))));
+const poIn = () => !!PO_NOTE && lines().some(l => !off.has(l.it.id) && poLine(l));
+const PO_CAP = () => PO_NOTE.charAt(0).toUpperCase() + PO_NOTE.slice(1);
+function slotsFor(){   // окна курьера: с товарами «под заказ» — только с завтрашнего дня
+  const L = (DLV.opts && DLV.opts.slots) || [];
+  return poIn() ? L.filter(s => slotDay(s) !== "Сегодня") : L;
+}
 /* бесплатная доставка — одна сумма на все способы, кроме Express (Настройки → Доставка); помним с прошлого раза, пока не узнали город */
 const FREE = () => { const v = DLV.opts && DLV.opts.freeFrom; if(v !== undefined && v !== null) save("free-all", v); return v ?? load("free-all", 50000); };
 getJSON(`${CONFIG.apiUrl}/delivery/options?city=&sum=0`, 15000).then(o => { if(o && o.freeFrom !== undefined){ save("free-all", o.freeFrom); if(VIEW === "cart") try{ paint(); }catch{} } }).catch(() => {});
@@ -114,15 +123,16 @@ function method(id){ return DLV.opts && (DLV.opts.methods || []).find(m => m.id 
 /* срок: СДЭК — по калькулятору (+1 день, пока передаём посылку); курьер по Алматы — выбранный или ближайший интервал */
 function eta(f){
   const o = DLV.opts;
-  if(f.ship === "pickup") return "Самовывоз";
+  if(f.ship === "pickup") return poIn() ? "Самовывоз с завтра" : "Самовывоз";
   if(!o) return "";
   if(f.ship === "express") return "Сегодня, за 1–2 часа";
-  if(f.ship === "courier" && o.almaty){ const s = DLV.slotSel || (o.slots || [])[0]; return s ? `${slotDay(s)}, ${s.from}–${s.to}` : "В течение дня"; }
+  if(f.ship === "courier" && o.almaty){ const s = DLV.slotSel || slotsFor()[0]; return s ? `${slotDay(s)}, ${s.from}–${s.to}` : "В течение дня"; }
   const m = method(f.ship); if(!m || !m.days) return f.ship === "cdek" ? "Пункт выдачи" : "Курьер";
-  return rangeLabel(m.days[0] + 1, m.days[1] + 1);
+  const po = poIn() ? 1 : 0;
+  return rangeLabel(m.days[0] + 1 + po, m.days[1] + 1 + po);
 }
 function whenTxt(f){
-  if(f.ship === "pickup") return "Самовывоз — бесплатно";
+  if(f.ship === "pickup") return poIn() ? "Самовывоз с завтра — бесплатно" : "Самовывоз — бесплатно";
   if(!f.city || !DLV.opts) return f.city ? "Считаем срок доставки…" : "Укажите адрес — покажем срок доставки";
   const e = eta(f);
   return /^\d/.test(e) ? "Доставим " + e : /^(Сегодня|Завтра|Послезавтра)/.test(e) ? "Доставим " + e.charAt(0).toLowerCase() + e.slice(1) : e;
@@ -143,8 +153,10 @@ function addrRow(f){
 }
 function slotsHTML(f){
   const o = DLV.opts;
-  if(f.ship !== "courier" || !o || !o.almaty || !(o.slots || []).length) return "";
-  return `<div class="rslots-h">Когда доставить</div><div class="rslots">${o.slots.slice(0, 9).map(s => {
+  const L = slotsFor();
+  if(DLV.slotSel && !L.some(s => s.date === DLV.slotSel.date && s.from === DLV.slotSel.from)) DLV.slotSel = null;   // окно на сегодня, а в заказе товар «под заказ»
+  if(f.ship !== "courier" || !o || !o.almaty || !L.length) return "";
+  return `<div class="rslots-h">Когда доставить</div><div class="rslots">${L.slice(0, 9).map(s => {
     const on = DLV.slotSel && DLV.slotSel.date === s.date && DLV.slotSel.from === s.from;
     return `<button type="button" class="${on ? "on" : ""}" data-rslot="${esc(s.date + "|" + s.from)}"><b>${esc(slotDay(s))}</b><small>${esc(s.from)}–${esc(s.to)}</small></button>`; }).join("")}</div>`;
 }
@@ -160,6 +172,8 @@ function provHTML(f){
 function dlvCard(f, t){
   const TB = tabsFor(f), alm = isAlm(f), off = alm && xOff(f), ff = FREE();
   const tab = ([id, name]) => {
+    if(id === "courier" && poIn()) name = "Курьер завтра";   // товары «под заказ» — окна только с завтра
+    if(id === "express" && !off && poIn()) return `<button type="button" role="tab" aria-selected="false" disabled class="roff" title="Express недоступен: в заказе есть товары под заказ">${name}<small>есть товары под заказ</small></button>`;
     if(id === "express" && off){ const x = DLV.opts.express, at = (String(x.next || "").match(/\d{1,2}:\d{2}/) || [""])[0];
       return `<button type="button" role="tab" aria-selected="false" disabled class="roff" title="Express — ${esc(x.hours || "")}${x.next ? ". Откроется " + esc(x.next) : ""}">${name}<small>${at ? "доступен с " + at : "сейчас закрыт"}</small></button>`; }
     const p = id === "pickup" ? 0 : dlvPrice(id, t.goods);
@@ -254,7 +268,7 @@ function stepCart(f, all){
           <input type="checkbox" data-rsel aria-label="Выбрать" ${on ? "checked" : ""}></label>
         <div class="rinfo">
           <div class="rprice"><b>${fmt(l.price * l.q)} ₸</b>${l.q > 1 ? `<small>${fmt(l.price)} ₸ / шт</small>` : ""}</div>
-          <div class="rname">${esc(l.it.name)}</div>
+          <div class="rname">${esc(l.it.name)}</div>${poLine(l) ? `<div class="rpo">${esc(PO_CAP())}</div>` : ""}
           <div class="rwhen">${esc(w)}</div>
           <div class="ract"><div class="line rstep" data-id="${esc(l.it.id)}"><div class="stepper"><button data-dec aria-label="Меньше">−</button><input type="number" inputmode="numeric" min="0" max="${l.it.qty}" value="${l.q}" aria-label="Количество"><button data-inc aria-label="Больше">+</button></div></div>
             <button type="button" class="rbuy" data-rbuy>Купить</button></div>
@@ -659,7 +673,7 @@ async function submit(){
   if(f.ship !== "pickup" && !f.city) return openSheet();
   if(f.ship === "cdek" && !DLV.pvzSel && !f.address){ fail("Выберите пункт выдачи"); return openSheet(); }
   if(isCour(f.ship) && !f.address){ fail("Укажите адрес доставки"); return openSheet(); }
-  if(f.ship === "courier" && DLV.opts && DLV.opts.almaty && (DLV.opts.slots || []).length && !DLV.slotSel) return fail("Выберите, когда доставить", "[data-rslot]");
+  if(f.ship === "courier" && DLV.opts && DLV.opts.almaty && slotsFor().length && !DLV.slotSel) return fail(poIn() ? "Выберите окно на завтра или позже: в заказе есть товары под заказ" : "Выберите, когда доставить", "[data-rslot]");
   if(t.dlv === null && f.ship !== "pickup") return fail("Считаем доставку — секунду…");
   const shown = t.dlv;
   err.textContent = "";

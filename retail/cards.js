@@ -16,18 +16,21 @@ function rateHTML(id){
 }
 /* срок на кнопке «в корзину» (компьютер, как на WB): Алматы — Яндекс «в течение дня» (до 13:00 — сегодня), другие города — СДЭК ~3 дня */
 const MON_R = ["января","февраля","марта","апреля","мая","июня","июля","августа","сентября","октября","ноября","декабря"];
-function whenLabel(){
+function whenLabel(po){   // po — товар соседнего бутика «под заказ»: +1 день (выключатель «Показывать на рознице», PO_NOTE)
   const f = load("amura-form", {}), city = f.city || (AUTH.profile && AUTH.profile.city) || "";
   const now = new Date(Date.now() + (new Date().getTimezoneOffset() + 300) * 60000);    // время Алматы (UTC+5)
-  if(!city || /алмат/i.test(city)) return now.getHours() < 13 ? "Сегодня" : "Завтра";
-  const d = new Date(now.getTime() + 3 * 864e5); return d.getDate() + " " + MON_R[d.getMonth()];
+  const n = (!city || /алмат/i.test(city) ? (now.getHours() < 13 ? 0 : 1) : 3) + (po ? 1 : 0);
+  if(n === 0) return "Сегодня";
+  if(n === 1) return "Завтра";
+  const d = new Date(now.getTime() + n * 864e5); return d.getDate() + " " + MON_R[d.getMonth()];
 }
-const buyLabel = q => q ? `В корзине · ${q}` : whenLabel();
+const isPo = it => !!(PO_NOTE && it && it.po);
+const buyLabel = (q, it) => q ? `В корзине · ${q}` : whenLabel(isPo(it));
 cardHTML = function(it){
   const q = cart[it.id] || 0;
   return `<article class="card rpc" data-id="${esc(it.id)}">
     <div class="rpc-img">${favBtnHTML(it.id)}
-      <button class="thumb" data-open aria-label="${esc(it.name)}">${it.img ? `<img src="${esc(it.img)}" alt="" loading="lazy" decoding="async" width="500" height="500">` : `<span class="ph">${esc((it.brand || it.name || "A").charAt(0))}</span>`}${it.isNew ? '<span class="tag">Новинка</span>' : ""}</button>
+      <button class="thumb" data-open aria-label="${esc(it.name)}">${it.img ? `<img src="${esc(it.img)}" alt="" loading="lazy" decoding="async" width="500" height="500">` : `<span class="ph">${esc((it.brand || it.name || "A").charAt(0))}</span>`}${it.isNew ? '<span class="tag">Новинка</span>' : ""}${isPo(it) ? `<span class="tag po">${esc(PO_NOTE.charAt(0).toUpperCase() + PO_NOTE.slice(1))}</span>` : ""}</button>
       <button type="button" class="rpc-add${q ? " in" : ""}" data-radd aria-label="${q ? `В корзине ${q} шт, добавить ещё` : "В корзину"}">${CART_SVG}${q ? `<em>${q}</em>` : ""}</button>
     </div>
     <div class="rpc-price">${fmt(unitPrice(it, 1))} ₸</div>
@@ -35,7 +38,7 @@ cardHTML = function(it){
     <button type="button" class="rpc-name" data-open>${esc(it.name)}</button>
     ${rateHTML(it.id)}
     ${(it.stock ?? it.qty) <= 5 ? `<div class="rpc-low">Осталось ${fmt(it.stock ?? it.qty)} шт</div>` : ""}
-    <button type="button" class="rpc-buy${q ? " in" : ""}" data-radd>${CART_SVG}<span>${esc(buyLabel(q))}</span></button>
+    <button type="button" class="rpc-buy${q ? " in" : ""}" data-radd>${CART_SVG}<span>${esc(buyLabel(q, it))}</span></button>
   </article>`;
 };
 
@@ -48,7 +51,7 @@ refreshCard = function(id){
     b.setAttribute("aria-label", q ? `В корзине ${q} шт, добавить ещё` : "В корзину");
   });
   document.querySelectorAll(`.rpc[data-id="${CSS.escape(id)}"] .rpc-buy`).forEach(b => {
-    b.classList.toggle("in", !!q); b.querySelector("span").textContent = buyLabel(q);
+    b.classList.toggle("in", !!q); b.querySelector("span").textContent = buyLabel(q, byId(id));
   });
 };
 

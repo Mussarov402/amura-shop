@@ -234,3 +234,5 @@ input,select,textarea{font-size:16px!important}
 .rkq span{color:var(--muted);font-size:13px}
 .rkq .rpay2{margin-top:8px}
 .btn.rkdanger{background:#B3261E}
+/* товар соседнего бутика «под заказ, +1 день» — строка под названием (только при выключателе «Показывать на рознице») */
+.rpo{font-size:12.5px;font-weight:700;color:var(--green-3);margin-top:2px}
