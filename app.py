@@ -111,6 +111,8 @@ from suppliers import bp as suppliers_bp  # noqa: E402
 app.register_blueprint(suppliers_bp)  # поставщики на опте (модуль «Поставщики», выключен по умолчанию)
 import suppliers  # noqa: E402
 suppliers.start()                 # остатки и цены поставщиков раз в 15 минут (только при включённом модуле)
+import sup_orders  # noqa: E402
+sup_orders.start()                # заказы у соседей: напоминание владельцу, если сосед не ответил 30 минут
 from sources import bp as sources_bp  # noqa: E402
 app.register_blueprint(sources_bp)
 from wishes import bp as wishes_bp  # noqa: E402

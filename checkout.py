@@ -295,7 +295,29 @@ def _real(ship, city, goods_sum, lines, address="", slot=None, pvz=None):
     return dlv_quote.quote(ship, city, goods_sum, lines or [], address, slot, pvz)["price"]
 
 
+PO_EXPRESS = "Express недоступен: в заказе есть товары под заказ"
+PO_SLOT = "Выберите окно на завтра или позже: в заказе есть товары под заказ"
+
+
+def _tomorrow():
+    from datetime import datetime, timedelta
+    return (datetime.now(oh.ALMATY) + timedelta(days=1)).strftime("%Y-%m-%d")
+
+
 def _order_delivery(d, ship, city, goods_sum, panel, lines):
+    """Позиции «под заказ» (у соседа, 02.12.2026): Express нельзя, курьер по Алматы и самовывоз — с завтра, СДЭК — срок +1 день."""
+    po = any(l.get("sup_qty") for l in lines or [])
+    if po and ship == "express":
+        return 0, "", PO_EXPRESS
+    price, text, err = _order_delivery0(d, ship, city, goods_sum, panel, lines, po)
+    if po and not err:
+        text += {"pickup": " — с завтра (товар под заказ)", "cdek": " — срок +1 день (товар под заказ)"}.get(ship, "")
+        if ship == "courier" and not is_almaty(city):                  # курьер СДЭК до двери в другой город
+            text += " — срок +1 день (товар под заказ)"
+    return price, text, err
+
+
+def _order_delivery0(d, ship, city, goods_sum, panel, lines, po=False):
     address = str(d.get("address", "")).strip()[:200]
     if ship not in allowed(city, pickup=panel):
         if ship == "express" and is_almaty(city):
@@ -319,6 +341,8 @@ def _order_delivery(d, ship, city, goods_sum, panel, lines):
     if is_almaty(city):
         slot = d.get("slot") or {}
         when = ""
+        if po and not (slot.get("date") and slot.get("from") and str(slot["date"]) >= _tomorrow()):
+            return 0, "", PO_SLOT
         if slot.get("date") and slot.get("from"):
             ok = any(s["date"] == slot["date"] and s["from"] == slot.get("from") for s in delivery.slots_ahead(days=7))
             if not ok:

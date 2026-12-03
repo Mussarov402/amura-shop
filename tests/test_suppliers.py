@@ -63,7 +63,7 @@ class Suppliers(unittest.TestCase):
     def test_parse_and_sheet_url(self):
         rows = [["Штрих-код", "Наименование", "Остаток", "Цена"], ["8809640730000.0", "Anua", "5", "4 000,50"], ["", "без шк", "1", "1"],
                 ["123", "короткий", "1", "1"]]
-        self.assertEqual(sp.parse_rows(rows), [{"barcode": "8809640730000", "name": "Anua", "stock": 5.0, "price": 4000.5}])
+        self.assertEqual(sp.parse_rows(rows), [{"barcode": "8809640730000", "name": "Anua", "stock": 5.0, "price": 4000.5, "expiry": ""}])
         with self.assertRaises(ValueError):
             sp.parse_rows([["Название", "Остаток"], ["x", "1"]])
         self.assertEqual(sp.sheet_url("https://docs.google.com/spreadsheets/d/AbC-1/edit#gid=42"),
@@ -190,7 +190,34 @@ class OptStorefront(unittest.TestCase):
         pos = self.posted[-1]["positions"]
         self.assertEqual([(p["quantity"], p["reserve"]) for p in pos[:2]], [(3, 0), (1, 1)])   # у поставщика — без резерва у нас
         self.assertIn("У поставщика: Anua тонер — 3 шт (у поставщика Сосед)", self.posted[-1]["description"])
-        self.assertTrue(any("Забрать у поставщиков" in t and "Сосед: Anua тонер × 3" in t for t in self.tg))
+        self.assertTrue(any("забрать у поставщиков" in t and "• Сосед:" in t and "Anua тонер × 3" in t for t in self.tg))   # сводка sup_orders
+
+    def test_retail_order_with_supplier(self):
+        """Розница (02.12.2026): свой выключатель; позиции соседа — любой способ, кроме Express; заказ — пометка и запись у соседа."""
+        import checkout
+        import sup_orders
+        with sup_orders.db() as d:
+            d.run("DELETE FROM sup_order")
+        self.patch(checkout, "allowed", lambda city, pickup=False: ("courier", "cdek", "pickup", "express"))
+        self.patch(checkout, "_real", lambda *a, **k: 1500)
+        self.patch(oh, "rtl_max", lambda: 0)
+        rd = lambda ship, **kw: oh.order_core({"name": "Айгерим", "phone": "+77012345678", "city": "Астана", "shipping": ship, "mode": "retail",
+                                               "address": "Абая 10", "pvz": {"code": "AST1", "address": "Абая 2"},
+                                               "items": [{"id": "p1", "qty": 2}, {"id": "own1", "qty": 1}]} | kw,
+                                              "r" + ship + str(len(self.posted)), "1.1.1.1", "cid-1")
+        res, st = rd("cdek")                                        # выключено — у соседа не берём: только наш остаток
+        self.assertEqual(st, 200, res)
+        self.assertEqual([p["quantity"] for p in self.posted[-1]["positions"][:1]], [1])
+        self.c.put("/admin/api/suppliers/settings", json={"retail": True})
+        res, st = rd("express", city="Алматы")
+        self.assertEqual((st, res["error"]), (400, checkout.PO_EXPRESS))
+        res, st = rd("cdek")
+        self.assertEqual(st, 200, res)
+        body = self.posted[-1]
+        self.assertEqual([(p["quantity"], p["reserve"], p["price"]) for p in body["positions"][:2]], [(2, 0, 600000), (1, 1, 400000)])
+        self.assertIn("срок +1 день (товар под заказ)", body["description"])
+        x = sup_orders.for_order("1907")[-1]
+        self.assertEqual((x["kind"], x["lines"][0]["qty"], x["lines"][0]["cost"]), ("retail", 2, 4000))
 
     def test_pickup_or_region_only_own_stock(self):
         self.c.put("/admin/api/suppliers/settings", json={"live": True})
