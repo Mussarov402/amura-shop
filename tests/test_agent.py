@@ -399,6 +399,37 @@ class PriceCorridor(unittest.TestCase):
         agent.execute(r["id"], "владелец")
         self.assertEqual(agent.clearance("wb"), {})                                # снят — снова к марже 15 %
 
+    def test_item_margin_threshold(self):
+        """Свой порог маржи товара (05.12.2026): только через «Да»; подтяжка тянет его до своего порога, а не до 10 %."""
+        import mp_calc
+        ch = agent.shop("wb", mpk.WB)
+        self.patch(mpk, "channels", lambda: [ch])
+        self.patch(mpk, "mapping", lambda c: {"products": {"501": {"nm": 244631445, "offer": "00305"}}, "ref": {"501": "p1"}})
+        self.patch(agent.time, "sleep", lambda s: None)
+        calc = mp_calc.channel_calc
+        self.patch(mp_calc, "channel_calc", lambda ch, pid, prod, st, price_override=None:
+                   dict(calc(ch, pid, prod, st, price_override), minPrice=9000) if st["margin"] == 1 else calc(ch, pid, prod, st, price_override))
+        with agent.db() as d:
+            agent.inbox.set_setting(d, agent.MARGIN_KEY, "")
+        r = self.c.post("/agent/api/requests", headers=self.h,
+                        json={"kind": "price_margin", "shop": "wb", "params": {"id": "244631445", "margin": "1"}}).get_json()
+        self.assertEqual((r["status"], r["auto"]), ("new", False))
+        self.assertEqual(agent.item_margins("wb"), {})
+        self.assertEqual(agent.execute(r["id"], "владелец")[0], "done")
+        self.assertEqual(agent.item_margins("wb"), {"244631445": 1.0})
+        self.assertEqual(self.c.get("/agent/api/margins", headers=self.h).get_json()["margins"]["wb"], [{"id": "244631445", "margin": 1.0}])
+        self.price = 14000.0                                                        # ниже 10 % (15000 в моке), но выше 1 % — не трогаем
+        self.assertEqual(agent.raise_all(only_wb=True), (0, 0))
+        self.price = 8000.0
+        self.assertEqual(agent.raise_all(only_wb=True), (1, 1))
+        self.assertEqual(self.uploads(), [{"data": [{"nmID": 244631445, "price": 9090}]}])
+        self.assertIn("маржи 1 % (свой порог товара)", self.c.get("/agent/api/requests", headers=self.h).get_json()["items"][0]["summary"])
+        bad = self.c.post("/agent/api/requests", headers=self.h, json={"kind": "price_margin", "shop": "wb", "params": {"id": "1", "margin": "80"}})
+        self.assertEqual(bad.status_code, 400)
+        r = self.c.post("/agent/api/requests", headers=self.h, json={"kind": "price_margin", "shop": "wb", "params": {"id": "244631445"}}).get_json()
+        agent.execute(r["id"], "владелец")
+        self.assertEqual(agent.item_margins("wb"), {})                             # снят — снова общий порог
+
     def test_raise_all_and_pack(self):
         """Все карточки: ниже минимума для маржи 15 % — подтяжка до …90 ₸ правилом; упаковка 500 ₸ — один раз."""
         import mp_calc
