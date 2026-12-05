@@ -175,7 +175,58 @@ input,textarea,select{font-family:inherit}input,textarea{font:15px inherit;font-
 .kpr{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:14px;margin:8px 0 4px}.kpg{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:10px}.kpg>div{display:flex;flex-direction:column;min-width:0}.kpg span{font-size:12px}.kpg small{font-size:12px}
 @media(max-width:480px){.kpg{grid-template-columns:repeat(2,1fr)}}.kpt{border-top:1px solid #eee;margin-top:12px;padding-top:10px}.kph{display:grid;grid-template-columns:1.3fr 1fr 1fr .6fr 1fr .8fr;gap:6px;font-size:13px;padding:6px 0;border-bottom:1px solid #eee}.kph:first-of-type{color:#888}.kpd span{overflow-wrap:anywhere}
 @media(max-width:480px){.kph{grid-template-columns:1fr 1.1fr .7fr 1fr .8fr;font-size:12px}.kph>span:nth-child(2){display:none}}
-.srh{font-size:12px;padding:4px 2px}.srq{display:flex;flex-direction:column;align-items:flex-end;gap:1px;flex:none;margin-left:auto;text-align:right;white-space:nowrap;font-size:13px}.stq{font-weight:700}.stq.ok{color:var(--ok,#1E7A4C)}.stq.no{color:#8a8a8a}.stq.neg{color:var(--bad,#b3261e)}</style><style id="eocss">.eo{background:#fff;width:100%;max-width:560px;max-height:92vh;overflow:auto;border-radius:18px 18px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom))}
+.srh{font-size:12px;padding:4px 2px}.srq{display:flex;flex-direction:column;align-items:flex-end;gap:1px;flex:none;margin-left:auto;text-align:right;white-space:nowrap;font-size:13px}.stq{font-weight:700}.stq.ok{color:var(--ok,#1E7A4C)}.stq.no{color:#8a8a8a}.stq.neg{color:var(--bad,#b3261e)}
+/* Деньги: отдельная раскладка, не влияет на общую панель. */
+.money-view{display:grid;gap:14px;font-variant-numeric:tabular-nums}
+.money-view h2{margin:0 0 3px;font-size:16px;line-height:1.25;color:var(--g)}
+.money-view .mut{font-size:12px}
+.money-view .money-actions{display:flex;gap:8px;flex-wrap:wrap}
+.money-view .money-actions .btn{min-height:42px;padding:8px 12px}
+.money-view .money-stats,.money-view .money-pair,.money-view .money-debts{display:grid;gap:12px;min-width:0}
+.money-view .money-stats{grid-template-columns:1.15fr 1fr 1fr}
+.money-view .money-pair{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)}
+.money-view .money-debts{grid-template-columns:repeat(2,minmax(0,1fr))}
+.money-view .money-stat,.money-view .money-block{padding:14px 16px;min-width:0}
+.money-view .money-stat{display:grid;align-content:start;gap:3px}
+.money-view .money-stat strong{font-size:clamp(18px,2.35vw,30px);line-height:1.2;font-weight:800;overflow-wrap:anywhere}
+.money-view .money-hero{background:var(--g);border-color:var(--g);color:#fff}
+.money-view .money-hero .mut{color:#D4E6DD}
+.money-view .money-in strong{color:var(--ok)}
+.money-view .money-alert{display:flex;gap:10px;align-items:center;justify-content:space-between;background:var(--warnbg);color:var(--warn);padding:10px 13px;border-radius:10px;font-size:13px}
+.money-view .money-alert .btn{border-color:currentColor;background:transparent;color:inherit;white-space:nowrap;min-height:38px}
+.money-view .money-top{display:flex;gap:8px;justify-content:space-between;align-items:baseline;margin-bottom:6px}
+.money-view .money-account,.money-view .money-day{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.money-view .money-account b,.money-view .money-account button,.money-view .money-day b{min-width:0;overflow-wrap:anywhere}
+.money-view .money-account strong,.money-view .money-day strong{white-space:nowrap}
+.money-view .money-legend{display:flex;gap:11px;flex-wrap:wrap;color:var(--mut);font-size:11px;margin:8px 0 5px}
+.money-view .money-legend i{display:inline-block;width:9px;height:9px;margin-right:5px;border-radius:2px;background:var(--g)}
+.money-view .money-legend :nth-child(2) i{background:#AEC6B8}
+.money-view .money-chart{text-align:center;display:grid;gap:5px;grid-template-columns:repeat(var(--n),minmax(0,1fr));margin-top:7px}
+.money-view .money-bars{display:flex;align-items:flex-end;justify-content:center;gap:4px;height:88px;background:repeating-linear-gradient(to top,#EDF1EE 0 1px,transparent 1px 22px)}
+.money-view .money-bars i{width:26%;max-width:22px;border-radius:4px 4px 0 0;background:var(--g)}
+.money-view .money-bars i+i{background:#AEC6B8}
+.money-view .money-date{font-size:10px;color:var(--mut);display:block;margin-top:4px}
+.money-view .money-detail{min-width:0}
+.money-view .money-detail summary{margin:8px 0 0;cursor:pointer;color:var(--g);font-size:13px;font-weight:800;padding:7px 0}
+.money-view .money-empty{padding:8px 0}
+.money-view #money-ops{scroll-margin-top:72px}
+.money-view #dash{margin-bottom:0}
+@media(max-width:800px){
+ .money-view{gap:10px}
+ .money-view .money-pair{grid-template-columns:1fr}
+ .money-view .money-stat,.money-view .money-block{padding:11px 12px}
+ .money-view .money-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ .money-view .money-stat strong{font-size:clamp(16px,5vw,23px)}
+ .money-view .money-hero{grid-column:1/-1;grid-template-columns:minmax(0,1fr) auto;align-items:center}
+ .money-view .money-hero strong{grid-column:2;grid-row:1/3}
+ .money-view .money-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+ .money-view .money-actions .btn{padding:7px 5px;min-width:0}
+ .money-view .money-alert{flex-wrap:wrap}
+ .money-view .money-debts{gap:8px}
+ .money-view .money-debts .money-top{display:block}
+ .money-view .money-bars{height:66px}
+}
+</style><style id="eocss">.eo{background:#fff;width:100%;max-width:560px;max-height:92vh;overflow:auto;border-radius:18px 18px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom))}
 @media(min-width:801px){.eo{border-radius:0;margin:0;width:100%;max-width:none;height:100%;max-height:none;box-sizing:border-box;padding:28px max(28px,calc((100vw - 1000px)/2)) 40px}.eo .voa{max-width:none;display:flex;flex-wrap:wrap}.eo .voa button{flex:0 1 128px;min-width:96px}}   /* компьютер: заказ на весь экран, содержимое по центру; кнопки заказа — в одну строку */
 .eor{display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid #EEF1EE}.nost{color:#C0392B;font-weight:600}.eolN{counter-reset:pos}.eolN>.eor::before{counter-increment:pos;content:counter(pos);flex:none;min-width:16px;font-size:12px;color:#8A968F;text-align:right}.eor:first-child{border-top:0}.eon{flex:1;min-width:0;font-size:14px}
 @media(max-width:800px){.seg[data-g=overview]{display:flex}}
@@ -630,12 +681,12 @@ const PAYK={in:{t:"Оплата от контрагента",b:"Провести
  out:{t:"Выплата контрагенту",b:"Провести выплату",ok:"Выплата проведена",acc:"Откуда выплачены деньги"},
  adj:{t:"Корректировка долга",b:"Провести корректировку",ok:"Корректировка проведена"}};
 const balTxt=b=>b>0?"мы должны "+fmt(b)+" ₸":b<0?"нам должны "+fmt(-b)+" ₸":"долга нет";
+const moneyPayActions=p=>p&&p.enabled?`<div class="money-actions" aria-label="Действия с платежами"><button class="btn" data-pay="in">＋ Оплата</button><button class="btn ghost" data-pay="out">− Выплата</button><button class="btn ghost" data-pay="adj">± Корректировка</button><button class="btn ghost" id="paymv">⇄ Перемещение</button><button class="btn ghost" id="payex">− Расход</button></div>`:"";
 const payOpsCard=p=>{if(!p)return "";const st=x=>x.status==="sent"?`<span class="b ok">МойСклад №${esc(x.msNumber)}</span>`:x.status==="error"?`<span class="b x">Ошибка</span>`:`<span class="b w">В очереди</span>`;
- return `<div class="card" style="margin-bottom:16px"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><div><div style="font-size:17px;font-weight:700">Платежи</div><div class="mut">${p.enabled?"Проводятся в МойСклад — он остаётся главным. Баланс контрагента обновляется сразу после проводки":"Выключено. Включите, чтобы проводить оплаты, выплаты и корректировки отсюда (запись в МойСклад)"}</div></div><button class="sw ${p.enabled?"on":""}" id="payf" aria-label="Платежи из системы"></button></div>
- ${p.enabled?`<div style="display:flex;gap:8px;margin:12px 0 4px;flex-wrap:wrap"><button class="btn" data-pay="in">＋ Оплата</button><button class="btn ghost" id="payex">− Расход</button><button class="btn ghost" data-pay="out">− Выплата</button><button class="btn ghost" data-pay="adj">± Корректировка</button><button class="btn ghost" id="paymv">⇄ Перемещение</button></div>`:""}
+ return `<section class="card money-block" id="money-ops" tabindex="-1"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><div><h2>Последние платежи</h2><div class="mut">${p.enabled?"Проводятся в МойСклад — он остаётся главным. Баланс контрагента обновляется сразу после проводки":"Выключено. Включите, чтобы проводить оплаты, выплаты и корректировки отсюда (запись в МойСклад)"}</div></div><button class="sw ${p.enabled?"on":""}" id="payf" aria-label="Платежи из системы" role="switch" aria-checked="${!!p.enabled}"></button></div>
  ${p.ops.slice(0,10).map(x=>`<div class="row" style="display:block"><div style="display:flex;justify-content:space-between;gap:10px;align-items:center">${x.tag==="expense"?`<b style="min-width:0;overflow-wrap:anywhere">Расход · ${esc(x.expenseName||"статья")}${x.descr?" · "+esc(x.descr):""}</b>`:x.agent.startsWith("org:")?`<b>${esc(x.title)} · ${esc(x.agentName)}</b>`:`<b class="clk" data-ag="${esc(x.agent)}" style="cursor:pointer">${esc(x.title)} · ${esc(x.agentName||"—")}</b>`}${st(x)}</div>
  <div class="mut">${new Date(x.created*1000).toLocaleString("ru-RU",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})} · <b>${x.tag==="expense"?"−":x.kind==="counterpartyadjustment"&&x.sum>0?"+":""}${x.orig?esc(x.orig):fmt(x.sum)+" ₸"}</b>${x.tag==="expense"?(x.account==="cash"?" · из кассы":" · со счёта")+(x.agentName&&x.agentName!=="Прочие расходы"?" · "+esc(x.agentName):""):x.descr?" · "+esc(x.descr):""}${x.who?" · "+esc(x.who):""}</div>
- ${x.status!=="sent"&&x.error?`<div class="mut" style="color:var(--bad)">${esc(x.error)}</div>`:""}${x.status!=="sent"&&p.enabled?`<button class="btn ghost" style="margin-top:6px" data-payr="${x.id}">Повторить</button>`:""}</div>`).join("")}</div>`};
+ ${x.status!=="sent"&&x.error?`<div class="mut" style="color:var(--bad)">${esc(x.error)}</div>`:""}${x.status!=="sent"&&p.enabled?`<button class="btn ghost" style="margin-top:6px" data-payr="${x.id}">Повторить</button>`:""}</div>`).join("")||'<div class="mut money-empty">Операций пока нет.</div>'}</section>`};
 const bindPay=re=>{
  if($("#payf"))$("#payf").onclick=async()=>{const on=!$("#payf").classList.contains("on");if(on&&!confirm("Включить оплаты, выплаты и корректировки из системы? Документы будут проводиться в МойСклад."))return;try{await api("money/ops/flag",{method:"POST",body:JSON.stringify({on})});re()}catch(e){if(e.message!=="401")alert(e.message)}};
  document.querySelectorAll("[data-pay]").forEach(b=>b.onclick=()=>payForm(b.dataset.pay,null,re));
@@ -1385,20 +1436,52 @@ async notif(){const o=await api("notif");
  $("#main").innerHTML=head("Уведомления","Что бот присылает вам и сотрудникам в Telegram. В самой системе (звук, счётчик, push) уведомления приходят всегда.")+seg("notif")+`<div class="card">${o.items.map(i=>`<div class="row"><div class="grow"><b>${esc(i.title)}</b></div><button class="sw ${i.on?"on":""}" data-nk="${i.key}" aria-label="${esc(i.title)}"></button></div>`).join("")}<div class="mut" style="margin-top:10px">Ошибки сайта и сбои связи с МойСклад приходят всегда.</div></div>`;
  bindSeg();
  document.querySelectorAll("[data-nk]").forEach(b=>b.onclick=async()=>{const on=!b.classList.contains("on");b.classList.toggle("on",on);try{await api("notif",{method:"PUT",body:JSON.stringify({[b.dataset.nk]:on})})}catch(e){b.classList.toggle("on",!on);if(e.message!=="401")alert(e.message)}})},
-async money(){const fin=!!MODS.finance,[o,pay]=fin?await Promise.all([api("finance"),api("money/ops").catch(()=>null)]):[null,null];
- const t=d=>new Date(d+"T00:00:00").toLocaleDateString("ru-RU",{day:"numeric",month:"short",weekday:"short"});const sg=v=>(v>0?"+":"")+fmt(v)+" ₸";
- $("#main").innerHTML=head("Деньги","Все продажи из МойСклад: сайты, магазин, заказы менеджеров")+seg("money")+'<div id="dash"></div>'+(!fin?"":`<div class="dbh">Модуль «Финансы» · данные МойСклад в нашей базе, обновляются каждые 10 минут</div>`+payOpsCard(pay)+`
-<div class="cards"><div class="card"><div class="l">Деньги на счетах и в кассах</div><div class="v">${fmt(o.moneyTotal)} ₸</div><div class="s">${o.synced?"снимок "+new Date(o.synced*1000).toLocaleTimeString("ru-RU",{hour:"2-digit",minute:"2-digit"}):"ещё не загружено"}</div></div>
-<div class="card"><div class="l">Поступления сегодня</div><div class="v">${fmt((o.flow[0]||{}).in||0)} ₸</div><div class="s">выплаты: ${fmt((o.flow[0]||{}).out||0)} ₸</div></div></div>
-${o.flow.length&&o.flow.every(r=>!r.out)?`<div class="card" style="border-color:var(--warn);background:var(--warnbg);margin-bottom:16px"><b>Выплаты в МойСклад не проводятся</b><div class="mut" style="margin-top:4px">За ${o.flow.length} дней нет ни одной выплаты (исходящих платежей и расходных ордеров). Пока оплаты поставщикам не вносятся в МойСклад, деньги на счетах и долги поставщикам здесь, вероятно, завышены.</div></div>`:""}<div class="card"><div style="font-size:17px;font-weight:700;margin-bottom:6px">Счета и кассы</div>${o.money.length?o.money.map(m=>`<div class="row"><div class="grow"><b>${esc(m.name)}</b></div><div class="vos">${fmt(m.balance)} ₸</div></div>`).join(""):'<div class="mut">Нет данных — включите загрузку в «Своей базе».</div>'}</div>
-<div class="card" style="margin-top:16px"><div style="font-size:17px;font-weight:700;margin-bottom:6px">По дням</div><div class="mut" style="margin-bottom:6px">Поступления и выплаты — проведённые платежи и кассовые ордера; продажи — отгрузки и чеки минус возвраты.</div>
-${o.flow.map(r=>`<div class="row" style="display:block"><div style="display:flex;justify-content:space-between;gap:10px"><b>${t(r.day)}</b><span class="vos">${sg(r.in-r.out)}</span></div><div class="mut">пришло ${fmt(r.in)} ₸ · ушло ${fmt(r.out)} ₸ · продажи ${fmt(r.sales-r.returns)} ₸</div></div>`).join("")}</div>
-${[["demand","Отгружено, не оплачено","отгрузки покупателям без оплаты или с доплатой"],["supply","Принято, не оплачено","приёмки от поставщиков без оплаты в МойСклад"]].map(([k,h,sub])=>{const u=(o.unpaid||{})[k]||{rows:[],total:0,count:0};return `<div class="card" style="margin-top:16px"><div style="display:flex;justify-content:space-between;gap:10px;align-items:baseline"><div style="font-size:17px;font-weight:700">${h}</div><b>${fmt(u.total)} ₸</b></div><div class="mut" style="margin:2px 0 6px">${sub} · ${u.count} шт. за 90 дней${u.count>u.rows.length?"; последние "+u.rows.length:""}</div>
-${u.rows.length?u.rows.map(r=>`<div class="row" style="display:block"><div style="display:flex;justify-content:space-between;gap:10px"><b>№${esc(r.number)} · ${esc(r.agent||"—")}</b><span class="vos">${fmt(r.due)} ₸</span></div><div class="mut">${r.day?t(r.day):""} · сумма ${fmt(r.sum)} ₸${r.paid?" · оплачено "+fmt(r.paid)+" ₸":""}${r.orig?" · долг "+esc(r.orig):""}</div>${pay&&pay.enabled&&r.agentId?`<button class="btn ghost" style="margin-top:6px" data-unp="${esc(JSON.stringify({k,id:r.id,number:r.number,due:r.due,cur:r.cur,rate:r.rate,dueCur:r.dueCur,agent:{id:r.agentId,name:r.agent,balance:r.balance}}))}">${k==="demand"?"Принять оплату":"Оплатить"}</button>`:""}</div>`).join(""):'<div class="mut">Нет.</div>'}</div>`}).join("")}
-${[["Нам должны",o.owedUsTotal,o.owedUs,"отгружено больше, чем оплачено"],["Мы должны",o.weOweTotal,o.weOwe,"принято больше, чем оплачено (в основном поставщики)"]].map(([h,tot,L,sub])=>`<div class="card" style="margin-top:16px"><div style="display:flex;justify-content:space-between;gap:10px;align-items:baseline"><div style="font-size:17px;font-weight:700">${h}</div><b>${fmt(tot)} ₸</b></div><div class="mut" style="margin:2px 0 6px">${sub}; самые крупные</div>
-${L.length?L.map(a=>`<div class="row clk" data-ag="${esc(a.id)}" style="cursor:pointer"><div class="grow">${esc(a.name||"—")}</div><div class="vos">${fmt(a.sum)} ₸</div></div>`).join(""):'<div class="mut">Нет.</div>'}
-<button class="btn ghost" style="margin-top:8px" data-debts="${h==="Нам должны"?"us":"we"}">Весь список</button></div>`).join("")}`);
- bindSeg();dashDraw();if(fin)bindPay(()=>views.money())},
+async money(){
+ const ticket=nav,fin=!!MODS.finance,[o,pay]=fin?await Promise.all([api("finance"),api("money/ops").catch(()=>null)]):[null,null];
+ if(ticket!==nav)return;
+ const title=head("Деньги",fin?"Остатки, поступления и платежи в МойСклад":"Все продажи из МойСклад: сайты, магазин, заказы менеджеров")+seg("money");
+ if(!fin){$("#main").innerHTML=title+'<div id="dash"></div>';bindSeg();dashDraw();return}
+ const date=(d,full=false)=>new Date(d+"T00:00:00").toLocaleDateString("ru-RU",full?{day:"numeric",month:"short",weekday:"short"}:{day:"numeric",month:"short"});
+ const amt=v=>fmt(v).replace(/ /g,"\u00a0")+"\u00a0₸",signed=v=>(v>0?"+":"")+amt(v);
+ const today=o.flow[0],week=o.flow.slice(0,7).reverse();
+ const max=Math.max(1,...week.flatMap(r=>[r.in,r.out]));
+ const height=v=>Math.max(0,v)/max*100;
+ const snapshot=o.synced?"Снимок в "+new Date(o.synced*1000).toLocaleTimeString("ru-RU",{hour:"2-digit",minute:"2-digit",timeZone:"Asia/Almaty"})+" · Алматы":"Остатки ещё не загружены";
+ const issues=pay?pay.ops.slice(0,10).some(x=>x.status==="error"):false;
+ const cards=[
+  ["Деньги на счетах и в кассах",o.synced||o.money.length?amt(o.moneyTotal):"—",snapshot,"money-hero"],
+  ["Поступления сегодня",today?amt(today.in):"—","Проведённые поступления","money-in"],
+  ["Выплаты сегодня",today?amt(today.out):"—","Проведённые выплаты",""]
+ ];
+ const debt=[
+  ["us","Нам должны",o.owedUsTotal,o.owedUs,"Баланс в нашу пользу"],
+  ["we","Мы должны",o.weOweTotal,o.weOwe,"Баланс в пользу контрагентов"]
+ ];
+ $("#main").innerHTML=title+`<div class="money-view">
+ ${moneyPayActions(pay)}
+ <div class="money-stats">${cards.map(([label,v,caption,cls])=>`<div class="card money-stat ${cls}"><span class="mut">${label}</span><strong>${v}</strong><span class="mut">${caption}</span></div>`).join("")}</div>
+ ${issues?`<div class="money-alert"><span><b>Требует внимания.</b> В последних платежах есть ошибка МойСклад.</span><button type="button" class="btn ghost" id="money-go-ops">К операциям ↓</button></div>`:""}
+ ${o.flow.length&&o.flow.every(r=>!r.out)?`<div class="money-alert"><span><b>В МойСклад нет проведённых выплат за ${o.flow.length} дней.</b> Если оплаты поставщикам не внесены, остатки и долги могут быть завышены.</span></div>`:""}
+ <div class="money-pair">
+ <section class="card money-block"><h2>Движение денег</h2>${week.length?`<div class="mut">Последние ${week.length} дней · ${signed(today.in-today.out)} сегодня</div>
+ <div class="money-legend"><span><i></i>Пришло</span><span><i></i>Ушло</span></div>
+ <div class="money-chart" aria-hidden="true" style="--n:${week.length}">${week.map(r=>`<div title="${date(r.day)}: пришло ${amt(r.in)}, ушло ${amt(r.out)}"><div class="money-bars"><i style="height:${height(r.in)}%"></i><i style="height:${height(r.out)}%"></i></div><span class="money-date">${date(r.day)}</span></div>`).join("")}</div>
+ <details class="money-detail"><summary>По дням: поступления, выплаты и продажи</summary><div class="mut">Продажи считаются отдельно: отгрузки и чеки за вычетом возвратов.</div>
+ ${o.flow.map(r=>`<div class="row" style="display:block"><div class="money-day"><b>${date(r.day,true)}</b><strong>${signed(r.in-r.out)}</strong></div><div class="mut">Пришло ${amt(r.in)} · ушло ${amt(r.out)} · продажи ${amt(r.sales-r.returns)}</div></div>`).join("")}</details>`:'<div class="mut money-empty">Нет данных о движении.</div>'}</section>
+ <section class="card money-block"><h2>Счета и кассы</h2><div class="mut">Остатки по счетам</div>
+ ${o.money.length?o.money.map(m=>`<div class="row money-account"><b>${esc(m.name)}</b><strong>${amt(m.balance)}</strong></div>`).join(""):'<div class="mut money-empty">Нет данных. Проверьте загрузку в «Своей базе».</div>'}</section></div>
+ <div class="money-debts">${debt.map(([k,label,total,rows,desc])=>`<section class="card money-block"><div class="money-top"><h2>${label}</h2><strong>${amt(total)}</strong></div><div class="mut">${desc}</div>
+ <button type="button" class="btn sm ghost" style="margin-top:8px" data-debts="${k}">Весь список</button>
+ ${rows.length?`<details class="money-detail"><summary>Крупные долги</summary>${rows.map(a=>`<div class="row money-account"><button type="button" class="btn sm ghost" data-ag="${esc(a.id)}">${esc(a.name||"—")}</button><strong>${amt(a.sum)}</strong></div>`).join("")}</details>`:""}</section>`).join("")}</div>
+ ${payOpsCard(pay)||'<section class="card money-block"><h2>Последние платежи</h2><div class="mut money-empty">Не удалось загрузить операции.</div></section>'}
+ <div class="money-debts">${[["demand","Отгружено, не оплачено","Отгрузки покупателям без оплаты или с доплатой"],["supply","Принято, не оплачено","Приёмки от поставщиков без оплаты в МойСклад"]].map(([k,h,sub])=>{const u=(o.unpaid||{})[k]||{rows:[],total:0,count:0};return `<section class="card money-block"><div class="money-top"><h2>${h}</h2><strong>${amt(u.total)}</strong></div><div class="mut">${sub} · ${fmt(u.count)} за 90 дней</div>
+ ${u.rows.length?`<details class="money-detail"><summary>${u.count>u.rows.length?"Последние "+u.rows.length+" документов":"Открыть документы"}</summary>${u.rows.map(r=>`<div class="row" style="display:block"><div class="money-day"><b>№${esc(r.number)} · ${esc(r.agent||"—")}</b><strong>${amt(r.due)}</strong></div><div class="mut">${r.day?date(r.day,true)+" · ":""}сумма ${amt(r.sum)}${r.paid?" · оплачено "+amt(r.paid):""}${r.orig?" · долг "+esc(r.orig):""}</div>${pay&&pay.enabled&&r.agentId?`<button type="button" class="btn sm ghost" style="margin-top:6px" data-unp="${esc(JSON.stringify({k,id:r.id,number:r.number,due:r.due,cur:r.cur,rate:r.rate,dueCur:r.dueCur,agent:{id:r.agentId,name:r.agent,balance:r.balance}}))}">${k==="demand"?"Принять оплату":"Оплатить"}</button>`:""}</div>`).join("")}</details>`:""}</section>`}).join("")}</div>
+ <details class="card money-block money-detail" id="money-sales"><summary>Продажи и аналитика</summary><div id="dash"></div></details>
+ </div>`;
+ bindSeg();bindPay(()=>views.money());
+ const go=$("#money-go-ops");if(go)go.onclick=()=>{const dest=$("#money-ops");dest.scrollIntoView({block:"start"});dest.focus({preventScroll:true})};
+ const sales=$("#money-sales");sales.addEventListener("toggle",()=>{if(sales.open&&!$("#dash").hasChildNodes())dashDraw()});
+},
 async sources(){let D=(()=>{try{return +localStorage.getItem("amura_src_d")||30}catch(e){return 30}})();
  const draw=async()=>{const o=await api("sources?days="+D),r=o.report,T=r.total,pb=x=>x.payback==null?"":` · окупаемость <b style="color:${x.payback<1?"var(--bad)":"var(--ok)"}">${String(x.payback).replace(".",",")}×</b>`;
   const row=x=>`<div class="row" style="display:block"><div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start"><div><b>${esc(x.name)}</b>${x.code?` <span class="mut">${esc(x.code)}</span>`:""}</div><span class="vos" style="white-space:nowrap">${fmt(x.revenue)} ₸</span></div>
