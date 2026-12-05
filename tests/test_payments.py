@@ -210,6 +210,19 @@ class PaymentsTest(unittest.TestCase):
         self.assertEqual((m["recentExpenses"][0], m["lastAccount"]), ("e1", "cash"))
         self.assertEqual(self.c.post("/admin/api/money/expense", json={"sum": 1, "account": "cash", "expense": "e1"}).status_code, 401)   # только владелец
 
+    def test_order_card_pay_in(self):
+        """Карточка заказа (05.12.2026): «Принять оплату» — контрагент и баланс из зеркала, долг по отгрузке; без «Платежей» — нет кнопки."""
+        o = {"agent": {"id": "k1", "name": "Ertos"}, "demands": [{"meta": {"href": "https://x/entity/demand/dm1"}}]}
+        with app.app.test_request_context(headers=self.h):
+            p = admin._pay_in(o)
+        self.assertEqual((p["agent"]["id"], p["agent"]["balance"], p["doc"]["id"], p["doc"]["due"]), ("k1", -100000, "dm1", payments.doc_due("dm1")["due"]))
+        self.assertGreater(p["doc"]["due"], 0)
+        with payments.db() as d:
+            d.run("DELETE FROM setting WHERE key='feat_pay_ops'")
+            d.run("INSERT INTO setting (key, value) VALUES ('feat_pay_ops', '0')")
+        with app.app.test_request_context(headers=self.h):
+            self.assertIsNone(admin._pay_in(o))
+
     def test_validation(self):
         for b in ({"dir": "in", "agent": "nope", "sum": 1, "account": "acc1"}, {"dir": "in", "agent": "k1", "sum": -5, "account": "acc1"},
                   {"dir": "in", "agent": "k1", "sum": 5, "account": "zzz"}, {"dir": "in", "agent": "k1", "sum": 5, "account": "acc1", "day": "2099-01-01"},

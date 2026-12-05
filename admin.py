@@ -1000,6 +1000,8 @@ def orders():
                     "retail": (o.get("description") or "").startswith(oh.RETAIL_MARK),
                     "ship": (desc[3][len("Отправка: "):] if len(desc) > 3 and desc[3].startswith("Отправка: ") else ""),
                     "sum": o["sum"] / 100, "state": (o.get("state") or {}).get("name", "Новый"),
+                    "paid": (o.get("payedSum") or 0) / 100, "shippedSum": (o.get("shippedSum") or 0) / 100,       # оплата и отгрузка — из самого заказа МС
+                    "mp": bool(re.match(r"Заказ с (Ozon|WB)", o.get("description") or "")),
                     "color": "#%06x" % ((o.get("state") or {}).get("color") or 0) if (o.get("state") or {}).get("color") else "",
                     "pdf": f"{oh.PUBLIC_URL}/order/{o['name']}/pdf?t={oh.sign(o['name'])}"})
     nxt = offset + len(rows)
@@ -1156,7 +1158,32 @@ def order_detail(number):
                    store=(o.get("store") or {}).get("meta", {}).get("href", "").rstrip("/").rsplit("/", 1)[-1],
                    reserved=any((l["reserve"] or 0) > 0 for l in lines if l["type"] in RESERVABLE),
                    shipOps=shipments.enabled(), demands=len(o.get("demands") or []), shipOp=shipments.for_order(o["id"]),
-                   cardPay=_card_pay(o["name"]), kaspiPay=_kaspi_pay(o["name"]), clientCancel=_client_cancel(o["name"]))
+                   cardPay=_card_pay(o["name"]), kaspiPay=_kaspi_pay(o["name"]), clientCancel=_client_cancel(o["name"]),
+                   paid=(o.get("payedSum") or 0) / 100, shippedSum=(o.get("shippedSum") or 0) / 100,
+                   mp=bool(re.match(r"Заказ с (Ozon|WB)", o.get("description") or "")), payIn=_pay_in(o))
+
+
+def _pay_in(o):
+    """«Принять оплату» в карточке заказа (как в «Деньгах»): только владелец и при включённых «Платежах»; контрагент и баланс —
+    из зеркала, отгрузка с долгом — для привязки платежа. МойСклад не спрашиваем (05.12.2026: карточка не ждёт МС)."""
+    try:
+        import payments
+        if not is_admin() or not payments.enabled():
+            return None
+        aid = (o.get("agent") or {}).get("id") or ""
+        with mirror.db() as d:
+            b = d.run("SELECT balance FROM ms_agent_balance WHERE agent_id=%s", (aid,), one=True)
+        doc = None
+        for m in o.get("demands") or []:
+            x = payments.doc_due(((m.get("meta") or {}).get("href") or "").rstrip("/").rsplit("/", 1)[-1])
+            if x and x["applicable"] and x["due"] > 0.5:
+                doc = {"id": x["id"], "number": x["number"], "due": x["due"], "cur": x["cur"], "rate": x["rate"], "dueCur": x["dueCur"],
+                       "title": "отгрузке"}
+                break
+        return {"agent": {"id": aid, "name": (o.get("agent") or {}).get("name") or "", "balance": (b[0] if b else 0) or 0}, "doc": doc}
+    except Exception as e:
+        print("Карточка заказа: «Принять оплату» недоступна:", str(e)[:150], flush=True)
+        return None
 
 
 def _kaspi_pay(number):
