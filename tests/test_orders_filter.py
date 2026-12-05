@@ -18,6 +18,7 @@ AG = "b" * 8 + "-bbbb-bbbb-bbbb-" + "b" * 12
 ROW = {"id": "c" * 8 + "-cccc-cccc-cccc-" + "c" * 12, "name": "01542", "moment": "2026-11-30 12:05:00.000", "sum": 1438000,
        "deliveryPlannedMoment": "2026-12-01 10:00:00.000", "state": {"name": "Собран", "color": 0x2E7D32},
        "agent": {"name": "Айгерим", "actualAddress": "г. Алматы, Абая 1"}, "description": ""}
+MP = dict(ROW, name="02512", payedSum=0, description="Заказ с Ozon (FBS) — Cosmo Market")
 
 
 class Filter(unittest.TestCase):
@@ -62,6 +63,7 @@ class Filter(unittest.TestCase):
         self.assertEqual(self.last()["order"], "moment,desc")
         o = r["orders"][0]
         self.assertEqual((o["client"], o["city"], o["sum"], o["plan"], o["color"]), ("Айгерим", "Алматы", 14380, "2026-12-01 10:00", "#2e7d32"))
+        self.assertEqual((o["paid"], o["shippedSum"], o["mp"]), (0, 0, False))           # оплата — из заказа МС, без лишних запросов
 
     def test_sort_and_retail(self):
         self.c.get("/admin/api/orders?sort=sum&dir=asc")
