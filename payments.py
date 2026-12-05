@@ -129,10 +129,19 @@ def recent(limit=20, agent_id=""):
 
 
 def _expense_names():
+    """Названия статей для списка операций — только из уже загруженного справочника: список не ждёт МойСклад
+    (05.12.2026: «Деньги» открываются сразу, даже если МойСклад тормозит). Справочника ещё нет — подгружаем в фоне."""
+    c = _meta.get("v")
+    if not c or time.time() - c[0] > 600:
+        _bg(_warm_meta)
+    return {x["id"]: x["name"] for x in (c[1]["expenses"] if c else [])}
+
+
+def _warm_meta():
     try:
-        return {x["id"]: x["name"] for x in meta()["expenses"]}
-    except Exception:
-        return {}
+        meta()
+    except Exception as e:
+        print("Деньги: справочник счетов и статей не загружен:", str(e)[:150], flush=True)
 
 
 def _moment(day):
