@@ -46,7 +46,7 @@ def _schema(d):
           " who TEXT, created DOUBLE PRECISION, sent DOUBLE PRECISION, next_try DOUBLE PRECISION DEFAULT 0)")
     d.c.commit()
     # добавочные колонки: оплата по конкретной отгрузке / приёмке; валюта операции (пусто — тенге) и курс — у оплаты валютного документа
-    for col, typ in (("doc_id", "TEXT"), ("doc_type", "TEXT"), ("cur", "TEXT"), ("rate", "DOUBLE PRECISION")):
+    for col, typ in (("doc_id", "TEXT"), ("doc_type", "TEXT"), ("cur", "TEXT"), ("rate", "DOUBLE PRECISION"), ("tag", "TEXT")):
         try:
             d.run(f"ALTER TABLE pay_op ADD COLUMN {col} {typ}")
             d.c.commit()
@@ -93,15 +93,15 @@ def meta():
 
 
 def _row(r):
-    i, kind, agent, s, acc, exp, moment, descr, status, ms_id, ms_num, att, err, who, created, sent, doc_id, doc_type, cur, rate = r[:20]
+    i, kind, agent, s, acc, exp, moment, descr, status, ms_id, ms_num, att, err, who, created, sent, doc_id, doc_type, cur, rate, tag = r[:21]
     return {"id": i, "kind": kind, "title": KINDS.get(kind, kind), "agent": agent, "sum": s or 0, "account": acc or "", "expense": exp or "",
             "moment": moment or "", "descr": descr or "", "status": status, "msId": ms_id or "", "msNumber": ms_num or "",
             "attempts": att or 0, "error": err or "", "who": who or "", "created": created or 0, "sent": sent or 0,
             "docId": doc_id or "", "docType": doc_type or "", "cur": cur or "", "rate": rate or 1,
-            "orig": mirror.money_label(cur, s or 0)}
+            "orig": mirror.money_label(cur, s or 0), "tag": tag or ""}
 
 
-_COLS = "id, kind, agent_id, sum, account, expense, moment, descr, status, ms_id, ms_number, attempts, error, who, created, sent, doc_id, doc_type, cur, rate"
+_COLS = "id, kind, agent_id, sum, account, expense, moment, descr, status, ms_id, ms_number, attempts, error, who, created, sent, doc_id, doc_type, cur, rate, tag"
 
 
 def get(op_id):
@@ -121,9 +121,18 @@ def recent(limit=20, agent_id=""):
     out = []
     for r in rows:
         o = _row(r)
-        o["agentName"] = "Перемещение денег" if o["agent"].startswith(ORG) else names.get(o["agent"], "")
+        o["agentName"] = "Перемещение денег" if o["agent"].startswith(ORG) else names.get(o["agent"], "") or (OTHER_NAME if o["tag"] == "expense" else "")
+        if o["expense"]:
+            o["expenseName"] = _expense_names().get(o["expense"], "")
         out.append(o)
     return out
+
+
+def _expense_names():
+    try:
+        return {x["id"]: x["name"] for x in meta()["expenses"]}
+    except Exception:
+        return {}
 
 
 def _moment(day):
@@ -209,10 +218,70 @@ def create(direction, agent_id, amount, account="", expense="", day="", descr=""
         kind = {("in", False): "paymentin", ("in", True): "cashin", ("out", False): "paymentout", ("out", True): "cashout"}[(direction, account == CASH)]
     op_id = str(uuid.uuid4())
     with db() as d:
-        d.run(f"INSERT INTO pay_op ({_COLS}, next_try) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'queued', '', '', 0, '', %s, %s, 0, %s, %s, %s, %s, 0)",
+        d.run(f"INSERT INTO pay_op ({_COLS}, next_try) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'queued', '', '', 0, '', %s, %s, 0, %s, %s, %s, %s, '', 0)",
               (op_id, kind, agent_id, s, account, expense, moment, descr, who, time.time(), doc_id or "", doc_type, cur, rate))
     send(op_id)
     return get(op_id)
+
+
+OTHER_NAME = "Прочие расходы"
+OTHER_KEY = "pay_other_agent"
+
+
+def other_agent():
+    """Служебный контрагент «Прочие расходы» для расходов без контрагента: найти в МойСклад или создать один раз (id — в настройках)."""
+    with inbox.db() as d:
+        aid = inbox.get_setting(d, OTHER_KEY, "")
+    if aid:
+        return aid
+    rows = oh.ms("GET", "/entity/counterparty", params={"filter": f"name={OTHER_NAME}", "limit": 1}, timeout=20).get("rows") or []
+    aid = rows[0]["id"] if rows else oh.ms("POST", "/entity/counterparty", json={
+        "name": OTHER_NAME, "companyType": "legal", "description": "Служебный: расходы без контрагента из системы AMURA («− Расход» в «Деньгах»)"},
+        timeout=20)["id"]
+    with inbox.db() as d:
+        inbox.set_setting(d, OTHER_KEY, aid)
+    return aid
+
+
+def expense(amount, expense_id, account="", day="", descr="", who="", agent_id=""):
+    """«− Расход»: сколько и на что потратили — исходящий платёж со счёта или расходный ордер из кассы со статьёй расходов.
+    Контрагент необязателен: без него — служебный «Прочие расходы». Проводка, повтор и externalCode — как у выплаты."""
+    try:
+        s = round(float(amount), 2)
+    except (TypeError, ValueError):
+        raise ValueError("Сумма — число")
+    if s <= 0:
+        raise ValueError("Сумма должна быть больше нуля")
+    if s > MAX_SUM:
+        raise ValueError("Слишком большая сумма — проверьте нули")
+    m = meta()
+    if account not in {a["id"] for a in m["accounts"]}:
+        raise ValueError("Выберите счёт или кассу")
+    if expense_id not in {x["id"] for x in m["expenses"]}:
+        raise ValueError("Выберите статью расходов")
+    if agent_id:
+        with mirror.db() as d:
+            if not d.run("SELECT 1 FROM ms_agent WHERE id=%s AND deleted=0", (agent_id,), one=True):
+                raise ValueError("Контрагент не найден")
+    else:
+        agent_id = other_agent()
+    moment, descr = _moment(day), (descr or "").strip()[:500]
+    kind = "cashout" if account == CASH else "paymentout"
+    op_id = str(uuid.uuid4())
+    with db() as d:
+        d.run(f"INSERT INTO pay_op ({_COLS}, next_try) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'queued', '', '', 0, '', %s, %s, 0, '', '', '', 1, 'expense', 0)",
+              (op_id, kind, agent_id, s, account, expense_id, moment, descr, who, time.time()))
+    send(op_id)
+    return get(op_id)
+
+
+def recency():
+    """Для формы «− Расход»: статьи расходов — последние использованные сверху, счёт — последний."""
+    with db() as d:
+        rows = d.run("SELECT expense, MAX(created) FROM pay_op WHERE kind IN ('paymentout', 'cashout') AND expense != '' GROUP BY expense "
+                     "ORDER BY MAX(created) DESC LIMIT 20", many=True) or []
+        last = d.run("SELECT account FROM pay_op WHERE tag='expense' ORDER BY created DESC LIMIT 1", one=True)
+    return {"recentExpenses": [r[0] for r in rows], "lastAccount": last[0] if last else ""}
 
 
 def transfer(src, dst, amount, day="", descr="", who=""):
@@ -240,7 +309,7 @@ def transfer(src, dst, amount, day="", descr="", who=""):
     with db() as d:
         for kind, acc, exp in ((("cashout" if src == CASH else "paymentout"), src, item), (("cashin" if dst == CASH else "paymentin"), dst, "")):
             op_id = str(uuid.uuid4())
-            d.run(f"INSERT INTO pay_op ({_COLS}, next_try) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'queued', '', '', 0, '', %s, %s, 0, '', '', '', 1, 0)",
+            d.run(f"INSERT INTO pay_op ({_COLS}, next_try) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'queued', '', '', 0, '', %s, %s, 0, '', '', '', 1, '', 0)",
                   (op_id, kind, agent, s, acc, exp, moment, descr, who, time.time()))
             ids.append(op_id)
     return [send(i) for i in ids]
