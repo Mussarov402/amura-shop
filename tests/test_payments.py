@@ -173,6 +173,43 @@ class PaymentsTest(unittest.TestCase):
             self.assertEqual(self.c.post("/admin/api/money/transfer", headers=self.h, json=b).status_code, 400, b)
         self.assertEqual(self.c.post("/admin/api/money/transfer", json={"from": "acc1", "to": "cash", "sum": 5}).status_code, 401)
 
+    def test_expense_without_agent(self):
+        """«− Расход» (05.12.2026): без контрагента — служебный «Прочие расходы» (найти или создать один раз), касса → расходный ордер,
+        счёт → исходящий платёж; статья обязательна; в списке — «Расход · статья · на что»; недавние статьи и счёт — первыми."""
+        base, made = self.ms, []
+
+        def ms(method, path, params=None, json=None, **kw):
+            if path == "/entity/counterparty" and method == "GET":
+                return {"rows": []}
+            if path == "/entity/counterparty" and method == "POST":
+                made.append(json)
+                return {"id": "other1"}
+            return base(method, path, params=params, json=json, **kw)
+        oh.ms = ms
+        self.addCleanup(lambda: setattr(oh, "ms", base))
+        with payments.db() as d:
+            d.run("DELETE FROM setting WHERE key='pay_other_agent'")
+        post = lambda **b: self.c.post("/admin/api/money/expense", headers=self.h, json=b)
+        self.assertEqual(post(sum=7500, account="cash").status_code, 400)                 # без статьи — нельзя
+        self.assertEqual(post(sum=0, account="cash", expense="e1").status_code, 400)
+        r = post(sum=7500, account="cash", expense="e1", descr="чайник, личные расходы").get_json()["op"]
+        self.assertEqual((r["kind"], r["status"], r["tag"]), ("cashout", "sent", "expense"))
+        doc = base.docs["cashout"][-1]
+        self.assertEqual((doc["sum"], doc["agent"]["meta"]["href"].rsplit("/", 1)[1], doc["paymentPurpose"]), (750000, "other1", "чайник, личные расходы"))
+        self.assertTrue(doc["expenseItem"]["meta"]["href"].endswith("/entity/expenseitem/e1"))
+        self.assertEqual([m["name"] for m in made], ["Прочие расходы"])
+        r2 = post(sum=5000, account="acc1", expense="e2", descr="пожертвование от имени бизнеса").get_json()["op"]
+        self.assertEqual(r2["kind"], "paymentout")
+        self.assertEqual(len(made), 1)                                                     # служебный контрагент — один раз
+        r3 = post(sum=100, account="cash", expense="e1", agent="s1").get_json()["op"]
+        self.assertEqual(base.docs["cashout"][-1]["agent"]["meta"]["href"].rsplit("/", 1)[1], "s1")   # можно и с контрагентом
+        ops = self.c.get("/admin/api/money/ops", headers=self.h).get_json()["ops"]
+        x = next(o for o in ops if o["id"] == r["id"])
+        self.assertEqual((x["agentName"], x["expenseName"], x["descr"]), ("Прочие расходы", "Закупка товаров", "чайник, личные расходы"))
+        m = self.c.get("/admin/api/money/meta", headers=self.h).get_json()
+        self.assertEqual((m["recentExpenses"][0], m["lastAccount"]), ("e1", "cash"))
+        self.assertEqual(self.c.post("/admin/api/money/expense", json={"sum": 1, "account": "cash", "expense": "e1"}).status_code, 401)   # только владелец
+
     def test_validation(self):
         for b in ({"dir": "in", "agent": "nope", "sum": 1, "account": "acc1"}, {"dir": "in", "agent": "k1", "sum": -5, "account": "acc1"},
                   {"dir": "in", "agent": "k1", "sum": 5, "account": "zzz"}, {"dir": "in", "agent": "k1", "sum": 5, "account": "acc1", "day": "2099-01-01"},

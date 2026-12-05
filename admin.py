@@ -3197,6 +3197,24 @@ def money_transfer():
     return jsonify(ok=True, ops=ops)
 
 
+@bp.post("/admin/api/money/expense")
+@guard
+def money_expense():
+    """«− Расход»: сумма, статья, откуда, дата, на что; контрагент необязателен (служебный «Прочие расходы»)."""
+    off = _pay_off()
+    if off:
+        return off
+    b = request.get_json(silent=True) or {}
+    try:
+        op = payments.expense(b.get("sum"), str(b.get("expense", "")), str(b.get("account", "")), str(b.get("day", "")),
+                              str(b.get("descr", "")), _fin_who(), str(b.get("agent", "") or ""))
+    except ValueError as e:
+        return jsonify(ok=False, error=str(e)), 400
+    except Exception as e:
+        return jsonify(ok=False, error="МойСклад не ответил: " + str(e)[:200]), 502
+    return jsonify(ok=True, op=op)
+
+
 @bp.post("/admin/api/money/ops/flag")
 @guard
 def money_ops_flag():
@@ -3224,7 +3242,7 @@ def money_meta():
     if off:
         return off
     try:
-        return jsonify(ok=True, **payments.meta())
+        return jsonify(ok=True, **payments.meta(), **payments.recency())
     except Exception as e:
         return jsonify(ok=False, error="МойСклад не ответил: " + str(e)[:200]), 502
 
