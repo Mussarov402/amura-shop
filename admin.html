@@ -212,6 +212,8 @@ input,textarea,select{font-family:inherit}input,textarea{font:15px inherit;font-
 .money-view #money-ops{scroll-margin-top:72px}
 .money-view #dash{margin-bottom:0}
 @media(max-width:800px){
+ .money-heading .sub{display:none}
+ .money-heading h1{margin-bottom:10px}
  .money-view{gap:10px}
  .money-view .money-pair{grid-template-columns:1fr}
  .money-view .money-stat,.money-view .money-block{padding:11px 12px}
@@ -1439,7 +1441,8 @@ async notif(){const o=await api("notif");
 async money(){
  const ticket=nav,fin=!!MODS.finance,[o,pay]=fin?await Promise.all([api("finance"),api("money/ops").catch(()=>null)]):[null,null];
  if(ticket!==nav)return;
- const title=head("Деньги",fin?"Остатки, поступления и платежи в МойСклад":"Все продажи из МойСклад: сайты, магазин, заказы менеджеров")+seg("money");
+ const heading=head("Деньги",fin?"Остатки, поступления и платежи в МойСклад":"Все продажи из МойСклад: сайты, магазин, заказы менеджеров");
+ const title=(fin?`<div class="money-heading">${heading}</div>`:heading)+seg("money");
  if(!fin){$("#main").innerHTML=title+'<div id="dash"></div>';bindSeg();dashDraw();return}
  const date=(d,full=false)=>new Date(d+"T00:00:00").toLocaleDateString("ru-RU",full?{day:"numeric",month:"short",weekday:"short"}:{day:"numeric",month:"short"});
  const amt=v=>fmt(v).replace(/ /g,"\u00a0")+"\u00a0₸",signed=v=>(v>0?"+":"")+amt(v);
