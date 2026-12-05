@@ -1044,6 +1044,42 @@ def _clearance(ch, p):
     return {"on": p["on"], "nmIDs": p["nmIDs"], "total": len(cur)}
 
 
+MARGIN_KEY = "agent_item_margin"
+
+
+def item_margins(key=None):
+    """Свой порог маржи товара для подтяжки и ограничения в акциях: {магазин: {nmID / offer_id: %}} (владелец 05.12.2026:
+    «раскачать карточку» — Dr.Althea 345 с маржой 1 %)."""
+    try:
+        v = json.loads(setting(MARGIN_KEY, "") or "{}")
+    except ValueError:
+        v = {}
+    return v.get(key) or {} if key else v
+
+
+def goal_margin(kind, ch, ident, default):
+    """Маржа, к которой тянем цену: распродажа «в ноль» — 0; свой порог товара; иначе общий. → (маржа, вид: sale / item / "")."""
+    ident = str(ident)
+    if kind == "wb_price" and ident in clearance(ch.key):
+        return 0.0, "sale"
+    m = item_margins(ch.key).get(ident)
+    if m is not None:
+        return float(m), "item"
+    return default, ""
+
+
+def _item_margin(ch, p):
+    v = item_margins()
+    cur = v.setdefault(ch.key, {})
+    if p["margin"] is None:
+        cur.pop(p["id"], None)
+    else:
+        cur[p["id"]] = p["margin"]
+    with db() as d:
+        inbox.set_setting(d, MARGIN_KEY, json.dumps(v))
+    return {"id": p["id"], "margin": p["margin"], "total": len(cur)}
+
+
 def _floor(ch, p):
     return floor_set(ch, p["id"], p["floor"], "менеджер, «Да» владельца")
 
@@ -1096,6 +1132,11 @@ ACTIONS = {
                               "только не даёт уйти в минус: цена для покупателя ниже цены «в ноль» (zeroPrice калькулятора, все % WB) — "
                               "поднимет до неё; on: false — снять с распродажи (снова к марже 15 %). Список — чтение /agent/api/clearance. "
                               "Всегда через «Да»", "run": _clearance},
+    "price_margin": {"shop": None, "params": ["id", "margin?"],
+                     "about": "свой порог маржи товара, % (владелец 05.12.2026): id — nmID WB или offer_id Ozon; подтяжка цен и ограничение "
+                              "в акциях Ozon тянут этот товар только до этой маржи вместо общей (WB 10 %, Ozon 15 %, акции 10 %). "
+                              "margin пусто / null — снять (снова общий порог). Список — чтение /agent/api/margins. Всегда через «Да»",
+                     "run": _item_margin},
     "price_floor": {"shop": None, "params": ["id", "floor"], "about": "мин. цена в акциях, ₸: id — nmID WB или offer_id Ozon; floor 0 — снять. "
                     "Акции ниже неё сервер не принимает; раз в сутки проверяет акции. Всегда через «Да»", "run": _floor},
     "ozon_promotion_exit": {"shop": mpk.Ozon, "params": ["action_id", "product_ids"], "about": "выйти из акции Ozon (/v1/actions/products/deactivate)",
@@ -1201,6 +1242,21 @@ def validate(kind, p):
         if not 1 <= len(q["nmIDs"]) <= 30:
             raise ValueError("nmIDs — от 1 до 30 артикулов")
         p = q
+    if kind == "price_margin":
+        ident = str(p.get("id") or "").strip()[:60]
+        if not ident:
+            raise ValueError("id — nmID WB или offer_id Ozon")
+        m = p.get("margin")
+        if m in (None, ""):
+            m = None
+        else:
+            try:
+                m = float(str(m).replace(",", "."))
+            except ValueError:
+                raise ValueError("margin — число, %")
+            if not 0 <= m <= 50:
+                raise ValueError("margin — от 0 до 50 %")
+        p = {"id": ident, "margin": m}
     if kind == "wb_clearance":
         nms = p["nmIDs"] if isinstance(p["nmIDs"], list) else [p["nmIDs"]]
         try:
@@ -1407,6 +1463,9 @@ def summary(kind, ch, p):
               "wb_clearance": lambda: ("на распродажу «в ноль» (без маржи 15 %, не ниже цены «в ноль»): " if p["on"]
                                        else "снять с распродажи (снова к марже 15 %): ") + ", ".join(map(str, p["nmIDs"]))[:600]
                                       + f" — {len(p['nmIDs'])} шт.",
+              "price_margin": lambda: f"{p['id']}: " + (f"свой порог маржи {p['margin']:g} % для подтяжки и акций" if p["margin"] is not None
+                                                        else "снять свой порог маржи (снова общий)")
+                                      + (f" (сейчас {item_margins(ch.key)[p['id']]:g} %)" if p["id"] in item_margins(ch.key) else ""),
               "price_floor": lambda: f"{p['id']}: мин. цена в акциях " + (f"{p['floor']} ₸" if p["floor"] else "— снять")
                                      + (f" (сейчас {round(floor_of(ch.key, p['id']))} ₸)" if floor_of(ch.key, p["id"]) else ""),
               "ozon_promotion_exit": lambda: f"акция {p['action_id']}: выйти товарам {', '.join(map(str, p['product_ids']))[:200]}",
@@ -1667,7 +1726,8 @@ def oz_guard(ch):
             rate = 1.0 if cur in ("KZT", "398") else (mp_calc.to_kzt(1, cur)[0] or 0)
             if not rate:
                 raise ValueError(f"нет курса {cur}")
-            lower, _, err = min_price_for(ch, pid, price * rate, GUARD_MARGIN)
+            gm = goal_margin("ozon_price", ch, offer, GUARD_MARGIN)[0]   # свой порог товара (05.12.2026) — вместо 10 %
+            lower, _, err = min_price_for(ch, pid, price * rate, gm)
             if err:
                 raise ValueError(err)
             target = round(lower / rate, 2 if cur not in ("KZT", "398") else 0)
@@ -1819,8 +1879,8 @@ def raise_all(only_wb=False):
                 if not full:
                     continue
                 pid, _ = ms_match(ch, ident)
-                sale = kind == "wb_price" and ident in clearance(ch.key)        # распродажа «в ноль» — только не в минус
-                m = 0 if sale else WB_RAISE_MARGIN if kind == "wb_price" else mp_calc.MIN_MARGIN
+                m, why_m = goal_margin(kind, ch, ident, WB_RAISE_MARGIN if kind == "wb_price" else mp_calc.MIN_MARGIN)
+                sale = why_m == "sale"                                           # распродажа «в ноль» — только не в минус
                 lower, _, err = min_price_for(ch, pid, buyer, m) if pid else (None, "", "нет пары")
                 if err or not lower or buyer >= lower:
                     continue
@@ -1832,7 +1892,8 @@ def raise_all(only_wb=False):
                 p = validate(kind, p)
                 text = summary(kind, ch, p)
                 rid, status, auto, _ = new_request(kind, ch, p, "Распродажа «в ноль»: цена ниже нуля — подтяжка до цены «в ноль» (владелец 30.11.2026)"
-                                                   if sale else f"Подтяжка всех карточек до маржи {m:g} % (владелец 03.11 и 01.12.2026)", text)
+                                                   if sale else f"Подтяжка до своего порога маржи товара {m:g} % (владелец 05.12.2026)" if why_m == "item"
+                                                   else f"Подтяжка всех карточек до маржи {m:g} % (владелец 03.11 и 01.12.2026)", text)
                 made += 1
                 done += status == "done"
             except Exception as e:
@@ -2085,9 +2146,9 @@ def raise_to_min(kind, ch, p, explain=False):
     pid, _ = ms_match(ch, ident)
     if not pid:
         return False, f"подтяжка до маржи {WB_RAISE_MARGIN if kind == 'wb_price' else mp_calc.MIN_MARGIN:g} %: товар не связан с МойСклад — через «Да»"
-    sale = kind == "wb_price" and str(ident) in clearance(ch.key)     # распродажа «в ноль» (владелец 30.11.2026)
-    m = 0 if sale else WB_RAISE_MARGIN if kind == "wb_price" else mp_calc.MIN_MARGIN
-    goal = "цены «в ноль» (распродажа)" if sale else f"маржи {m:g} %"
+    m, why_m = goal_margin(kind, ch, ident, WB_RAISE_MARGIN if kind == "wb_price" else mp_calc.MIN_MARGIN)
+    sale = why_m == "sale"                                            # распродажа «в ноль» (30.11) или свой порог товара (05.12)
+    goal = "цены «в ноль» (распродажа)" if sale else f"маржи {m:g} %" + (" (свой порог товара)" if why_m == "item" else "")
     lower, note, err = min_price_for(ch, pid, new, m)
     if err:
         return False, f"подтяжка до {goal}: расчёт неполный ({err}) — через «Да»"
@@ -2252,6 +2313,13 @@ def watch_state():
         return json.loads(setting("agent_floor_watch", "") or "null")
     except ValueError:
         return None
+
+
+@bp.get("/agent/api/margins")
+def margins_route():
+    """Свои пороги маржи товаров (магазин → [{id, margin}])."""
+    log(200, "margins")
+    return jsonify(ok=True, margins={k: [{"id": i, "margin": m} for i, m in sorted(v.items())] for k, v in item_margins().items()})
 
 
 @bp.get("/agent/api/clearance")
