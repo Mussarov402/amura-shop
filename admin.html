@@ -2379,7 +2379,9 @@ async banners(site){site=site==="retail"?"retail":(site===undefined&&views.banne
   if(a==="up"&&i>0)[S[i-1],S[i]]=[S[i],S[i-1]];if(a==="dn"&&i<S.length-1)[S[i+1],S[i]]=[S[i],S[i+1]];draw()});
  $("#save").onclick=async()=>{read();try{const r=await api("banners"+q,{method:"PUT",body:JSON.stringify({autoplaySec:sec,size,slides:S})});S=r.slides;sec=r.autoplaySec;size=r.size||size;draw();$("#m").textContent="Сохранено ✅"}catch(e){$("#m").textContent=e.message}};if(R)hitsBox()};
  draw()},
-async inbox(openId){const st=await api("inbox/status");let cur=openId||null,flt="all",chan="all",convs=[],built=0,lastMsg=0,editing=null,lastR=null,lastSig="";const sig=r=>r.messages.map(m=>m.id+":"+(m.edited||0)).join();
+async inbox(openId){const visit=nav,st=await api("inbox/status");let cur=openId||null,flt="all",chan="all",convs=[],built=0,editing=null,lastR=null,lastSig="",readSeq=0,listSeq=0,listSig="",polling=false,detach=null;
+ const drafts=new Map(),sending=new Set();
+ const sig=r=>JSON.stringify(r.messages);
  const hue=n=>{let h=0;for(const c of String(n))h=(h*31+c.charCodeAt(0))%360;return h};
  const av=(n,s=50)=>`<span class="av" style="width:${s}px;height:${s}px;font-size:${Math.round(s*.42)}px;background:hsl(${hue(n)} 36% 40%)">${esc((String(n||"?").trim()[0]||"?").toUpperCase())}</span>`;
  const tm=t=>new Date(t*1000).toLocaleTimeString("ru-RU",{hour:"2-digit",minute:"2-digit"});
@@ -2394,7 +2396,9 @@ async inbox(openId){const st=await api("inbox/status");let cur=openId||null,flt=
  const ST={ai:["ИИ","ai"],manager:["Менеджер","mg"],closed:["Закрыт","cl"]},stb=s=>`<span class="stt ${(ST[s]||ST.ai)[1]}">${(ST[s]||ST.ai)[0]}</span>`;
  const warn=st.persistent?"":'<div class="b x" style="display:block;margin-bottom:10px;border-radius:10px;padding:10px 14px;white-space:normal">База данных не подключена: диалоги пропадут при перезапуске сервера.</div>';
  $("#main").innerHTML=seg("inbox")+`<div class="ibx2" id="ibx"><section class="il2"><div class="ih"><h1>Сообщения</h1><div class="chips cn" id="fl"></div></div>${warn}<div id="lst"></div></section><section class="ic2" id="ic2"></section></div>`;
- bindSeg();const box=$("#ibx");
+ bindSeg();const box=$("#ibx"),alive=()=>visit===nav&&box.isConnected;
+ const leaveComposer=()=>{if(detach)detach();detach=null};
+ const removed=new MutationObserver(()=>{if(!box.isConnected){leaveComposer();removed.disconnect()}});removed.observe(box.parentNode,{childList:true});
  const CH=[["all","Все чаты"],["wa","WhatsApp"],["ig","Instagram"],["web","Сайт"],["tg","Telegram"]],inCh=c=>chan==="all"||c.channel===chan;
  const drawList=()=>{const nc=k=>convs.filter(c=>c.status!=="closed"&&(k==="all"||c.channel===k)),n=k=>convs.filter(c=>inCh(c)&&(k==="all"?c.status!=="closed":c.status===k)).length;
   $("#fl").innerHTML=CH.map(([k,t])=>{const u=nc(k).reduce((a,c)=>a+(c.unread||0),0);return `<button class="${chan===k?"on":""} ${k}" data-c="${k}">${t}${nc(k).length?` <i>${nc(k).length}</i>`:""}${u?`<b class="ud"></b>`:""}</button>`}).join("")+'<span class="sp"></span>'+
@@ -2403,8 +2407,10 @@ async inbox(openId){const st=await api("inbox/status");let cur=openId||null,flt=
   document.querySelectorAll("#fl [data-f]").forEach(b=>b.onclick=()=>{flt=flt===b.dataset.f?"all":b.dataset.f;drawList()});
   const rows=convs.filter(c=>inCh(c)&&(flt==="all"?c.status!=="closed":c.status===flt));
   $("#lst").innerHTML=rows.length?rows.map(c=>`<div class="cv2 ${c.id===cur?"on":""}" data-id="${c.id}">${av(c.name)}<div class="cb"><div class="l1"><b>${esc(c.name)}</b><span class="tm ${c.unread?"u":""}">${when(c.at)}</span></div><div class="l2"><span class="pv">${esc(c.text)||"…"}</span>${c.unread?`<span class="bdg">${c.unread}</span>`:""}</div><div class="l3">${srcOf(c)}${stb(c.status)}${unOf(c)}</div></div></div>`).join(""):'<div class="mut" style="padding:22px;text-align:center">'+(convs.length?(chan==="all"?"В этом разделе пусто.":"В этом мессенджере пока нет диалогов."):"Пока нет диалогов. Они появятся, когда клиент напишет боту.")+"</div>";
-  document.querySelectorAll(".cv2").forEach(e=>e.onclick=()=>{cur=+e.dataset.id;built=0;openChat(true)})};
- const list=async()=>{convs=(await api("inbox/convs")).convs;drawList()};
+  document.querySelectorAll(".cv2").forEach(e=>e.onclick=()=>{const id=+e.dataset.id;if(id!==cur||built!==id){if(id!==cur)leaveComposer();cur=id;openChat(true)}})};
+ const list=async()=>{const seq=++listSeq;try{const r=await api("inbox/convs");if(!alive()||seq!==listSeq)return;
+  const next=JSON.stringify(r.convs);if(next!==listSig){listSig=next;convs=r.convs;drawList()}
+ }catch(e){if(alive()&&e.message!=="401"&&!listSig){$("#lst").textContent="Не удалось загрузить диалоги. Обновляем список…"}}};
  const canOgg=!!document.createElement("audio").canPlayType('audio/ogg; codecs=opus');
  const fsz=n=>n>1048576?(n/1048576).toFixed(1)+" МБ":Math.max(1,Math.round(n/1024))+" КБ";
  const mediaHtml=m=>{const x=m.media;let o=m.photo?`<a href="${esc(m.photo)}" class="phl"><img src="${esc(m.photo)}" class="mph"></a>`:"";
@@ -2414,18 +2420,30 @@ async inbox(openId){const st=await api("inbox/status");let cur=openId||null,flt=
   return o};
  const bodyText=m=>{const t=m.media&&(m.media.t==="doc"||m.media.t==="video")?(m.text||"").replace(/^(📎 Файл «[^»]*»|🎥 Видео)\n?/,""):(m.text||"");return esc(t)};
  const paintMsgs=(r,stick)=>{const ms=$("#msgs");if(!ms)return;const near=ms.scrollHeight-ms.scrollTop-ms.clientHeight<90;let prev="",o="";
-  for(const m of r.messages){const d=dayS(m.at);if(d!==prev){o+=`<div class="dsep"><span>${d}</span></div>`;prev=d}
+  for(const m of r.messages){const d=dayS(m.at);if(d!==prev){o+=`<div class="dsep" data-chat-key="d:${esc(d)}"><span>${d}</span></div>`;prev=d}
    const lab=m.role==="ai"?"🤖 ИИ-продажник":m.role==="manager"?"👤 Менеджер":"";
    const own=(m.role==="manager"||m.role==="ai")&&!m.media&&!m.photo&&m.text;
-   o+=`<div class="bub ${m.role}${editing===m.id?" editing":""}">${own?`<button class="ebt" data-e="${m.id}" title="Изменить" aria-label="Изменить сообщение">✎</button>`:""}${m.role==="client"&&m.text&&MODS.wishes?`<button class="ebt wbt" data-w="${m.id}" title="В пожелания" aria-label="В пожелания">💡</button>`:""}${lab?`<div class="who">${lab}</div>`:""}${mediaHtml(m)}${bodyText(m)}<span class="tt">${m.edited?"изменено · ":""}${tm(m.at)}</span></div>`}
-  ms.innerHTML=o||'<div class="mut" style="text-align:center;margin:auto">Сообщений нет</div>';lastMsg=r.messages.length?r.messages[r.messages.length-1].id:0;lastR=r;lastSig=sig(r);
-  if(stick||near)ms.scrollTop=ms.scrollHeight};
- const closeChat=()=>{if(history.state&&history.state.chat)history.back();else{cur=null;built=0;openChat();list()}};
- window.onpopstate=()=>{if(cur&&!(history.state&&history.state.chat)){cur=null;built=0;openChat();list()}};
- const openChat=async(first)=>{document.body.classList.toggle("inchat",!!cur);if(cur&&!(history.state&&history.state.chat))history.pushState({chat:cur},"");box.classList.toggle("chat",!!cur);
-  if(!cur){$("#ic2").innerHTML='<div class="empty">Выберите диалог слева</div>';built=0;return}
-  const r=await api("inbox/conv/"+cur),c=r.conv;
-  if(built!==cur){built=cur;editing=null;
+   o+=`<div class="bub ${m.role}${editing===m.id?" editing":""}" data-chat-key="m:${esc(m.id)}">${own?`<button class="ebt" data-e="${m.id}" title="Изменить" aria-label="Изменить сообщение">✎</button>`:""}${m.role==="client"&&m.text&&MODS.wishes?`<button class="ebt wbt" data-w="${m.id}" title="В пожелания" aria-label="В пожелания">💡</button>`:""}${lab?`<div class="who">${lab}</div>`:""}${mediaHtml(m)}${bodyText(m)}<span class="tt">${m.edited?"изменено · ":""}${tm(m.at)}</span></div>`}
+  const tpl=document.createElement("template");tpl.innerHTML=o||'<div class="mut" data-chat-key="empty" style="text-align:center;margin:auto">Сообщений нет</div>';
+  const old=new Map([...ms.children].map(n=>[n.dataset.chatKey,n]));let cursor=ms.firstElementChild;
+  for(const n of [...tpl.content.children]){const prev=old.get(n.dataset.chatKey),pick=prev&&prev.isEqualNode(n)?prev:n;
+   if(pick===cursor)cursor=cursor.nextElementSibling;else{if(prev===cursor)cursor=cursor.nextElementSibling;ms.insertBefore(pick,cursor);if(prev&&prev!==pick)prev.remove()}
+   old.delete(n.dataset.chatKey)}
+  for(const n of old.values())n.remove();
+  lastR=r;lastSig=sig(r);if(stick||near)ms.scrollTop=ms.scrollHeight};
+ const closeLocal=()=>{leaveComposer();cur=null;openChat();list()};
+ const closeChat=()=>{if(history.state&&history.state.chat)history.back();else closeLocal()};
+ window.onpopstate=()=>{if(alive()&&cur&&!(history.state&&history.state.chat))closeLocal()};
+ const openChat=async(first)=>{if(!alive())return;const id=cur,seq=++readSeq,loading=built!==id;
+  document.body.classList.toggle("inchat",!!id);if(id&&!(history.state&&history.state.chat))history.pushState({chat:id},"");box.classList.toggle("chat",!!id);
+  if(!id){$("#ic2").innerHTML='<div class="empty">Выберите диалог слева</div>';built=0;drawList();return}
+  if(loading){built=0;lastSig="";lastR=null;drawList();$("#ic2").innerHTML='<header class="ch"><button class="bk" type="button" aria-label="Назад">‹</button><b>Загрузка диалога…</b></header>';$("#ic2 .bk").onclick=closeChat}
+  let r;try{r=await api("inbox/conv/"+id)}catch(e){if(alive()&&seq===readSeq&&cur===id&&loading&&e.message!=="401"){
+    $("#ic2").innerHTML='<header class="ch"><button class="bk" type="button" aria-label="Назад">‹</button><b>Не удалось открыть диалог</b></header><button type="button" class="btn ghost" id="chat-retry">Повторить</button>';
+    $("#ic2 .bk").onclick=closeChat;$("#chat-retry").onclick=()=>openChat(true)}return}
+  if(!alive()||seq!==readSeq||cur!==id)return;
+  const c=r.conv,changed=!lastR||lastR.conv.status!==c.status||lastR.conv.open!==c.open||lastR.conv.late!==c.late||lastR.conv.channel!==c.channel;
+  if(built!==id){built=id;editing=null;
    $("#ic2").innerHTML=`<header class="ch"><button class="bk" id="bk" aria-label="Назад"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><div class="chp" id="chp" role="button" tabindex="0" title="Карточка клиента">${av(c.name,40)}<div class="grow"><b>${esc(c.name)}</b><div class="sb2">${srcOf(c)}${unOf(c)}</div></div></div><span id="sbx"></span></header>
    <div class="acts" id="acts"></div><div id="msgs" class="msgs"></div>
    <div class="pend" id="pend" hidden></div>
@@ -2437,29 +2455,33 @@ async inbox(openId){const st=await api("inbox/status");let cur=openId||null,flt=
    <div class="sdw"><div class="lk" id="lk" hidden><svg viewBox="0 0 24 24"><rect x="6" y="11" width="12" height="9" rx="2"/><path d="M8.5 11V8a3.5 3.5 0 017 0v3"/></svg><i>⌃</i></div><button class="snd" id="sd" aria-label="Отправить"></button></div></footer>
    <div class="rnd" id="rnd" hidden><video id="rv" muted playsinline autoplay></video></div>`;
    $("#bk").onclick=closeChat;
-   const toCard=()=>{const id=cur;clearInterval(timer);window.onpopstate=null;document.body.classList.remove("inchat");if(history.state&&history.state.chat)history.replaceState(null,"");nav++;clientCard("conv"+id,()=>show("inbox",id),"← К чату")};   // имя в шапке — карточка клиента (как профиль в WhatsApp/Telegram); «назад» вернёт в этот чат
+   const toCard=()=>{leaveComposer();clearInterval(timer);window.onpopstate=null;document.body.classList.remove("inchat");if(history.state&&history.state.chat)history.replaceState(null,"");nav++;clientCard("conv"+id,()=>show("inbox",id),"← К чату")};   // имя в шапке — карточка клиента (как профиль в WhatsApp/Telegram); «назад» вернёт в этот чат
    $("#chp").onclick=toCard;$("#chp").onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();toCard()}};
    const tx=$("#tx"),sd=$("#sd"),SEND='<svg viewBox="0 0 24 24"><path d="M12 19V5M5.5 11.5L12 5l6.5 6.5"/></svg>',MIC='<svg viewBox="0 0 24 24" class="mic"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></svg>',
     CAM='<svg viewBox="0 0 24 24" class="mic"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.2" style="fill:#fff"/></svg>',PAUSE='<svg viewBox="0 0 24 24"><path d="M9 6v12M15 6v12" stroke-width="2.6"/></svg>',PLAY='<svg viewBox="0 0 24 24"><path d="M8 5.5v13l10-6.5z" style="fill:#6B7A72"/></svg>';
    let pends=[],mr=null,chunks=[],t0=0,pausedMs=0,pausedAt=0,rtimer=null,rstream=null,cancelled=false,locked=false,pressing=false,holdT=0,x0=0,y0=0,rmode=localStorage.getItem("amura_rmode")||"voice";
    const has=()=>!!tx.value.trim()||pends.length>0||editing!==null;
    const mode=()=>{const h=has()||locked;sd.innerHTML=h?SEND:rmode==="round"?CAM:MIC;sd.classList.toggle("mic",!h);sd.setAttribute("aria-label",h?"Отправить":rmode==="round"?"Видеокружок: удерживайте":"Голосовое: удерживайте")};
-   tx.oninput=()=>{tx.style.height="auto";tx.style.height=Math.min(tx.scrollHeight,120)+"px";mode()};mode();
+   const active=()=>alive()&&cur===id&&built===id&&tx.isConnected;
+   tx.value=drafts.get(id)||"";
+   tx.oninput=()=>{if(editing===null)drafts.set(id,tx.value);tx.style.height="auto";tx.style.height=Math.min(tx.scrollHeight,120)+"px";mode()};tx.oninput();
    const upload=async(file,f)=>{const fd=new FormData();fd.append("file",file,file.name);for(const k in f)fd.append(k,f[k]);
-    const r=await fetch(`/admin/api/inbox/conv/${cur}/send-file`,{method:"POST",headers:{Authorization:"Bearer "+tok},body:fd});if(r.status===401){localStorage.removeItem(T);tok="";boot();throw Error("401")}
+    const r=await fetch(`/admin/api/inbox/conv/${id}/send-file`,{method:"POST",headers:{Authorization:"Bearer "+tok},body:fd});if(r.status===401){localStorage.removeItem(T);tok="";boot();throw Error("401")}
     const j=await r.json().catch(()=>({}));if(!j.ok)throw Error(j.error||"Не отправилось ("+r.status+")")};
-   const shrink=f=>new Promise(res=>{if(!f.type.startsWith("image/")||f.type==="image/gif"||f.size<2.5e6)return res(f);const im=new Image(),u=URL.createObjectURL(f);im.onload=()=>{const k=Math.min(1,2200/Math.max(im.width,im.height)),c=document.createElement("canvas");c.width=im.width*k;c.height=im.height*k;c.getContext("2d").drawImage(im,0,0,c.width,c.height);c.toBlob(b=>res(b?new File([b],f.name.replace(/\.\w+$/,"")+".jpg",{type:"image/jpeg"}):f),"image/jpeg",.86);URL.revokeObjectURL(u)};im.onerror=()=>res(f);im.src=u});
+   const shrink=f=>new Promise(res=>{if(!f.type.startsWith("image/")||f.type==="image/gif"||f.size<2.5e6)return res(f);const im=new Image(),u=URL.createObjectURL(f);im.onload=()=>{const k=Math.min(1,2200/Math.max(im.width,im.height)),c=document.createElement("canvas");c.width=im.width*k;c.height=im.height*k;c.getContext("2d").drawImage(im,0,0,c.width,c.height);c.toBlob(b=>res(b?new File([b],f.name.replace(/\.\w+$/,"")+".jpg",{type:"image/jpeg"}):f),"image/jpeg",.86);URL.revokeObjectURL(u)};im.onerror=()=>{URL.revokeObjectURL(u);res(f)};im.src=u});
    // вложения: несколько фото/видео/файлов сразу, у каждого — ✕; подпись уходит с первым
-   const drawPend=()=>{const p=$("#pend");p.hidden=!pends.length;if(!pends.length){p.innerHTML="";mode();return}
-    p.innerHTML=`<div class="pst">${pends.map((f,i)=>`<div class="pit">${f.type.startsWith("image/")?`<img src="${URL.createObjectURL(f)}">`:`<span class="fi">${f.type.startsWith("video/")?"🎥":"📎"}</span>`}<button class="x" data-i="${i}" aria-label="Убрать">✕</button></div>`).join("")}</div><div class="mut pnm">${pends.length>1?pends.length+" файла · ":esc(pends[0].name)+" · "+fsz(pends[0].size)+" · "}подпись можно написать ниже</div>`;
-    p.querySelectorAll("[data-i]").forEach(b=>b.onclick=()=>{pends.splice(+b.dataset.i,1);drawPend()});mode()};
-   const addFiles=fs=>{$("#emp").hidden=true;for(const f of fs){if(f.size>20*1024*1024){alert("Файл больше 20 МБ: "+f.name);continue}if(pends.length>=10){alert("За раз — не больше 10 файлов");break}pends.push(f)}drawPend();tx.focus()};
+   let previews=[];const releasePreviews=()=>{previews.forEach(u=>URL.revokeObjectURL(u));previews=[]};
+   const preview=f=>{const u=URL.createObjectURL(f);previews.push(u);return u};
+   const drawPend=()=>{if(!active())return;releasePreviews();const p=$("#pend");p.hidden=!pends.length;if(!pends.length){p.innerHTML="";mode();return}
+    p.innerHTML=`<div class="pst">${pends.map((f,i)=>`<div class="pit">${f.type.startsWith("image/")?`<img src="${preview(f)}">`:`<span class="fi">${f.type.startsWith("video/")?"🎥":"📎"}</span>`}<button class="x" data-i="${i}" aria-label="Убрать">✕</button></div>`).join("")}</div><div class="mut pnm">${pends.length>1?pends.length+" файла · ":esc(pends[0].name)+" · "+fsz(pends[0].size)+" · "}подпись можно написать ниже</div>`;
+    p.querySelectorAll("[data-i]").forEach(b=>b.onclick=()=>{if(!sending.has(id)){pends.splice(+b.dataset.i,1);drawPend()}});mode()};
+   const addFiles=fs=>{if(!active()||sending.has(id))return;$("#emp").hidden=true;for(const f of fs){if(f.size>20*1024*1024){alert("Файл больше 20 МБ: "+f.name);continue}if(pends.length>=10){alert("За раз — не больше 10 файлов");break}pends.push(f)}drawPend();tx.focus()};
    const menu=v=>{$("#amenu").hidden=!v};
    $("#att").onclick=e=>{e.stopPropagation();$("#emp").hidden=true;menu($("#amenu").hidden)};
    $("#amenu").onclick=e=>{const b=e.target.closest("[data-m]");if(!b)return;menu(false);const m=b.dataset.m;
     if(m==="g")$("#fg").click();else if(m==="f")$("#fi").click();
-    else{if(!navigator.geolocation)return alert("Браузер не даёт геопозицию");navigator.geolocation.getCurrentPosition(async p=>{if(!confirm("Отправить клиенту вашу текущую геопозицию?"))return;
-     try{await api(`inbox/conv/${cur}/send-location`,{method:"POST",body:JSON.stringify({lat:p.coords.latitude,lon:p.coords.longitude})});built=0;await openChat(true);list()}catch(er){if(er.message!=="401")alert(er.message)}},
+    else{if(!navigator.geolocation)return alert("Браузер не даёт геопозицию");navigator.geolocation.getCurrentPosition(async p=>{if(!active()||!confirm("Отправить клиенту вашу текущую геопозицию?")||!active())return;
+     try{await api(`inbox/conv/${id}/send-location`,{method:"POST",body:JSON.stringify({lat:p.coords.latitude,lon:p.coords.longitude})});if(active()){await openChat(true);list()}}catch(er){if(er.message!=="401")alert(er.message)}},
      ()=>alert("Нет доступа к геопозиции. Разрешите его для этого сайта в настройках браузера."),{enableHighAccuracy:true,timeout:15000})}};
    if(!window.__chatDoc){window.__chatDoc=1;document.addEventListener("click",e=>{const a=$("#amenu"),p=$("#emp");if(a&&!e.target.closest("#amenu,#att"))a.hidden=true;if(p&&!e.target.closest("#emp,#em"))p.hidden=true})}   // клик мимо — закрыть меню скрепки и смайлы
    $("#fi").onchange=$("#fg").onchange=e=>{const fs=[...e.target.files];e.target.value="";addFiles(fs)};
@@ -2473,20 +2495,30 @@ async inbox(openId){const st=await api("inbox/status");let cur=openId||null,flt=
     tx.value=tx.value.slice(0,s)+x+tx.value.slice(en);tx.selectionStart=tx.selectionEnd=s+x.length;tx.oninput();
     try{let rec=JSON.parse(localStorage.getItem("amura_emo")||"[]").filter(y=>y!==x);rec.unshift(x);localStorage.setItem("amura_emo",JSON.stringify(rec.slice(0,16)))}catch(er){}};
    const EDH={tg:"Текст изменится у клиента в Telegram.",web:"Текст изменится у клиента в чате на сайте.",wa:"WhatsApp не даёт менять отправленное — клиенту уйдёт «Исправление» отдельным сообщением.",ig:"Instagram не даёт менять отправленное — клиенту уйдёт «Исправление» отдельным сообщением."};
-   const stopEdit=()=>{if(editing===null)return;editing=null;$("#edb").hidden=true;$("#att").hidden=false;tx.value="";tx.style.height="auto";mode();paintMsgs(lastR,false)};
-   const startEdit=id=>{const m=lastR&&lastR.messages.find(x=>x.id===id);if(!m)return;pends=[];drawPend();editing=id;$("#edh").textContent=EDH[lastR.conv.channel]||"";$("#edb").hidden=false;$("#att").hidden=true;
+   const stopEdit=()=>{if(editing===null)return;editing=null;$("#edb").hidden=true;$("#att").hidden=false;tx.value=drafts.get(id)||"";tx.oninput();paintMsgs(lastR,false)};
+   const startEdit=mid=>{if(sending.has(id))return;const m=lastR&&lastR.messages.find(x=>x.id===mid);if(!m)return;pends=[];drawPend();editing=mid;$("#edh").textContent=EDH[lastR.conv.channel]||"";$("#edb").hidden=false;$("#att").hidden=true;
     tx.value=m.text;tx.oninput();paintMsgs(lastR,false);tx.focus();tx.setSelectionRange(tx.value.length,tx.value.length)};
    $("#msgs").onclick=async e=>{const w=e.target.closest(".wbt");if(w){w.disabled=true;try{await api("wishes/from-msg",{method:"POST",body:JSON.stringify({msg:+w.dataset.w})});w.textContent="✓";toast("Добавлено в пожелания ✓")}catch(x){w.disabled=false;if(x.message!=="401")toast(x.message)}return}
     const b=e.target.closest(".ebt");if(b)startEdit(+b.dataset.e)};
-   $("#edx").onclick=stopEdit;
-   const send=async()=>{const t=tx.value.trim();if(editing!==null&&!t)return;if(!t&&!pends.length)return;const keep=document.activeElement===tx||matchMedia("(hover:hover) and (pointer:fine)").matches;sd.disabled=true;
-    try{if(editing!==null){const j=await api(`inbox/conv/${cur}/msg/${editing}/edit`,{method:"POST",body:JSON.stringify({text:t})});editing=null;$("#edb").hidden=true;$("#att").hidden=false;if(j&&j.inplace===false)toast("Клиенту ушло исправление")}
-     else if(pends.length){const fs=pends;for(let i=0;i<fs.length;i++){await upload(await shrink(fs[i]),i===0&&t?{caption:t}:{});pends=fs.slice(i+1)}}
-     else await api(`inbox/conv/${cur}/send`,{method:"POST",body:JSON.stringify({text:t})});
-     tx.value="";tx.style.height="auto";await openChat(true);list()}catch(e){if(e.message!=="401")alert(e.message);drawPend()}sd.disabled=false;mode();
-     if(keep){const f=$("#tx");if(f&&!f.disabled){f.focus();f.setSelectionRange(f.value.length,f.value.length)}}};   // после отправки курсор остаётся в поле — можно печатать дальше (компьютер; на телефоне — если писали с клавиатуры)
+   $("#edx").onclick=()=>{if(!sending.has(id))stopEdit()};
+   const send=async()=>{if(!active()||sending.has(id)||$("#cmp").classList.contains("off"))return;
+    const t=tx.value.trim(),mid=editing,fs=pends.slice();if(mid!==null&&!t||!t&&!fs.length)return;
+    const keep=document.activeElement===tx||matchMedia("(hover:hover) and (pointer:fine)").matches;
+    sending.add(id);sd.disabled=true;tx.readOnly=true;
+    try{
+     if(mid!==null){const j=await api(`inbox/conv/${id}/msg/${mid}/edit`,{method:"POST",body:JSON.stringify({text:t})});
+      if(active()){editing=null;$("#edb").hidden=true;$("#att").hidden=false;if(j.inplace===false)toast("Клиенту ушло исправление")}}
+     else if(fs.length){for(let i=0;i<fs.length;i++){await upload(await shrink(fs[i]),i===0&&t?{caption:t}:{});pends.shift();
+       if(i===0){if((drafts.get(id)||"").trim()===t)drafts.delete(id);if(active())tx.value=""}}}
+     else await api(`inbox/conv/${id}/send`,{method:"POST",body:JSON.stringify({text:t})});
+     if(mid===null&&(drafts.get(id)||"").trim()===t)drafts.delete(id);
+     if(active()){tx.value=mid!==null?(drafts.get(id)||""):"";tx.oninput();drawPend();await openChat(true)}
+     if(alive())list();
+    }catch(e){if(alive()&&e.message!=="401")toast(e.message||"Не удалось отправить сообщение",5000);if(active())drawPend()}
+    finally{sending.delete(id);sd.disabled=false;tx.readOnly=false;if(active()){mode();if(keep){tx.focus();tx.setSelectionRange(tx.value.length,tx.value.length)}}}
+   };   // одна отправка на диалог; ответ не трогает поле другого чата
    sd.onclick=()=>{if(locked)return finish(true);if(has())send()};
-   tx.onkeydown=e=>{if(e.key==="Escape"&&editing!==null){e.preventDefault();return stopEdit()}if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229){e.preventDefault();if(tx.value.trim()||pends.length)send()}};   // Enter — отправить, Shift+Enter — новая строка
+   tx.onkeydown=e=>{if(e.key==="Escape"&&editing!==null){e.preventDefault();if(!sending.has(id))stopEdit();return}if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229){e.preventDefault();if(tx.value.trim()||pends.length)send()}};   // Enter — отправить, Shift+Enter — новая строка
    // голосовое и видеокружок, как в Telegram: удерживать — запись, влево — отмена, вверх — замок; короткое нажатие — переключить голос/кружок
    const recUI=on=>{["att","tx","em"].forEach(i=>$("#"+i).hidden=on||(i==="att"&&editing!==null));$("#rec").hidden=!on;$("#lk").hidden=!on||locked;$("#rnd").hidden=!(on&&rmode==="round");
     $("#rp").hidden=$("#rc").hidden=!(on&&locked);$("#rh").hidden=on&&locked;$("#rh").style.transform="";if(!on){$("#emp").hidden=true}};
@@ -2496,14 +2528,14 @@ async inbox(openId){const st=await api("inbox/status");let cur=openId||null,flt=
     const round=rmode==="round";
     try{rstream=await navigator.mediaDevices.getUserMedia(round?{audio:true,video:{facingMode:"user",width:{ideal:480},height:{ideal:480}}}:{audio:true})}
     catch(e){return alert(round?"Нет доступа к камере. Разрешите камеру и микрофон для этого сайта в настройках браузера.":"Нет доступа к микрофону. Разрешите его для этого сайта в настройках браузера.")}
-    if(!pressing&&!locked){rstream.getTracks().forEach(t=>t.stop());return}          // отпустили, пока браузер спрашивал разрешение
+    if(!active()||!pressing&&!locked){rstream.getTracks().forEach(t=>t.stop());return}          // отпустили, пока браузер спрашивал разрешение
     const types=round?["video/mp4","video/webm;codecs=vp8,opus","video/webm"]:["audio/webm;codecs=opus","audio/mp4","audio/ogg;codecs=opus"],mt=types.find(t=>MediaRecorder.isTypeSupported(t))||"";
     mr=new MediaRecorder(rstream,mt?{mimeType:mt}:{});chunks=[];cancelled=false;pausedMs=0;pausedAt=0;
     if(round){const v=$("#rv");v.srcObject=rstream;v.play().catch(()=>{})}
     mr.ondataavailable=e=>e.data.size&&chunks.push(e.data);
-    mr.onstop=async()=>{clearInterval(rtimer);rstream.getTracks().forEach(t=>t.stop());$("#rv").srcObject=null;const dur=elapsed(),was=locked;locked=false;recUI(false);mode();if(cancelled||dur<.7)return;
+    mr.onstop=async()=>{clearInterval(rtimer);rstream.getTracks().forEach(t=>t.stop());if(!active())return;$("#rv").srcObject=null;const dur=elapsed();locked=false;recUI(false);mode();if(cancelled||dur<.7)return;
      const ty=(mr.mimeType||mt||(round?"video/webm":"audio/webm")).split(";")[0],ext=ty.includes("mp4")?(round?"mp4":"m4a"):"webm";
-     sd.disabled=true;try{await upload(new File([new Blob(chunks,{type:ty})],(round?"round.":"voice.")+ext,{type:ty}),{kind:round?"round":"voice",dur:Math.round(dur)});built=0;await openChat(true);list()}catch(e){if(e.message!=="401")alert(e.message)}sd.disabled=false};
+     sd.disabled=true;try{await upload(new File([new Blob(chunks,{type:ty})],(round?"round.":"voice.")+ext,{type:ty}),{kind:round?"round":"voice",dur:Math.round(dur)});if(active()){await openChat(true);list()}}catch(e){if(active()&&e.message!=="401")alert(e.message)}sd.disabled=false};
     mr.start(250);t0=Date.now();recUI(true);$("#rt").textContent="0:00";
     rtimer=setInterval(()=>{const s=Math.floor(elapsed());$("#rt").textContent=Math.floor(s/60)+":"+String(s%60).padStart(2,"0");if(round&&s>=59)finish(true)},250)};
    const lock=()=>{locked=true;recUI(true);$("#rp").innerHTML=PAUSE;mode()};
@@ -2518,6 +2550,7 @@ async inbox(openId){const st=await api("inbox/status");let cur=openId||null,flt=
     if(!locked)finish(ok)};
    sd.onpointerup=()=>release(true);sd.onpointercancel=()=>release(false);
    sd.oncontextmenu=e=>e.preventDefault();
+   detach=()=>{releasePreviews();pressing=false;clearTimeout(holdT);clearInterval(rtimer);cancelled=true;if(mr&&mr.state!=="inactive")mr.stop();if(rstream)rstream.getTracks().forEach(t=>t.stop())};
    $("#rc").onclick=()=>finish(false);
    $("#rp").onclick=()=>{if(!mr)return;if(mr.state==="recording"){mr.pause();pausedAt=Date.now();$("#rp").innerHTML=PLAY}else if(mr.state==="paused"){mr.resume();pausedMs+=Date.now()-pausedAt;pausedAt=0;$("#rp").innerHTML=PAUSE}};
    const el=$("#ic2");let sx=0,sy=0,dx=0,sw=false;
@@ -2525,14 +2558,18 @@ async inbox(openId){const st=await api("inbox/status");let cur=openId||null,flt=
    const IOS=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
    el.ontouchstart=e=>{const t=e.touches[0];sw=!IOS&&t.clientX<=40;sx=t.clientX;sy=t.clientY;dx=0};
    el.ontouchmove=e=>{if(!sw)return;const t=e.touches[0];dx=t.clientX-sx;if(Math.abs(t.clientY-sy)>Math.abs(dx)&&dx<40){sw=false;el.style.transform="";return}if(dx>0)el.style.transform=`translateX(${dx}px)`};
-   el.ontouchend=()=>{if(!sw)return;el.style.transition="transform .18s";if(dx>90){el.style.transform="translateX(100%)";setTimeout(()=>{closeChat();el.style.transform="";el.style.transition=""},170)}else{el.style.transform="";setTimeout(()=>el.style.transition="",200)}sw=false};
-   paintMsgs(r,true)}else paintMsgs(r,first===true);   // first — после своей отправки: прокрутить к последнему сообщению
+   el.ontouchend=()=>{if(!sw)return;el.style.transition="transform .18s";if(dx>90){el.style.transform="translateX(100%)";setTimeout(()=>{if(active())closeChat();el.style.transform="";el.style.transition=""},170)}else{el.style.transform="";setTimeout(()=>el.style.transition="",200)}sw=false};
+   paintMsgs(r,true)}else if(sig(r)!==lastSig)paintMsgs(r,first===true);   // first — после своей отправки: прокрутить к последнему сообщению
+  lastR=r;if(!changed)return;
   $("#sbx").innerHTML=stb(c.status);
   $("#cmp").classList.toggle("off",c.open===false);
   $("#acts").innerHTML=(c.open===false?(c.channel==="ig"?'<span class="hint" style="color:#8A5A00">Прошло больше 7 дней с последнего сообщения клиента. Instagram не даёт ответить, пока клиент не напишет снова.</span>':'<span class="hint" style="color:#8A5A00">Прошло больше 24 часов с последнего сообщения клиента. WhatsApp разрешает ответить только одобренным шаблоном, поэтому писать можно после нового сообщения клиента.</span>'):c.late?'<span class="hint">Прошло больше 24 часов: Instagram примет ответ менеджера до 7 дней, ИИ уже не ответит.</span>':"")+(c.status==="ai"?'<span class="hint">Сейчас отвечает ИИ. Если вы напишете, диалог перейдёт к менеджеру.</span><button data-s="manager">Взять себе</button>':c.status==="closed"?'<span class="hint">Диалог закрыт. Новое сообщение клиента откроет его снова.</span>':'<span class="hint">Отвечает менеджер, ИИ молчит.</span><button data-s="ai">Вернуть ИИ</button>')+(c.status!=="closed"?'<button data-s="closed">Закрыть</button>':"");
-  document.querySelectorAll("#acts [data-s]").forEach(b=>b.onclick=async()=>{await api(`inbox/conv/${cur}/status`,{method:"POST",body:JSON.stringify({status:b.dataset.s})});built=0;openChat(true);list()})};
- await list();await openChat(true);
- timer=setInterval(async()=>{try{await list();if(cur){const r=await api("inbox/conv/"+cur);if(sig(r)!==lastSig)paintMsgs(r,false);$("#sbx").innerHTML=stb(r.conv.status)}}catch(e){}},6000)},
+  document.querySelectorAll("#acts [data-s]").forEach(b=>b.onclick=async()=>{b.disabled=true;try{await api(`inbox/conv/${id}/status`,{method:"POST",body:JSON.stringify({status:b.dataset.s})});
+    if(alive()&&cur===id){await openChat(false);list()}}catch(e){if(alive()&&e.message!=="401")toast(e.message)}finally{b.disabled=false}})};
+ await Promise.all([list(),openChat(true)]);
+ if(!alive())return;
+ timer=setInterval(async()=>{if(!alive()||polling||document.hidden)return;polling=true;
+  try{await Promise.all([list(),cur&&built===cur?openChat(false):null])}finally{polling=false}},6000)},
 async ai(part="ai"){const a=await api("ai");
  const H={ai:["Ассистент","ИИ отвечает клиентам в WhatsApp, Instagram, Telegram и чате сайта по базе знаний и каталогу, оформляет заказы в МойСклад после подтверждения клиента, сложное передаёт менеджеру"],rules:["Правила ИИ","Как ИИ разговаривает с клиентами: тон, что можно обещать, когда звать менеджера"],kb:["База знаний","Факты, по которым ИИ отвечает клиентам: доставка, оплата, возврат, условия"]}[part]||["Ассистент",""];
  $("#main").innerHTML=head(H[0],H[1])+seg(part)+`
