@@ -2380,7 +2380,7 @@ async banners(site){site=site==="retail"?"retail":(site===undefined&&views.banne
  $("#save").onclick=async()=>{read();try{const r=await api("banners"+q,{method:"PUT",body:JSON.stringify({autoplaySec:sec,size,slides:S})});S=r.slides;sec=r.autoplaySec;size=r.size||size;draw();$("#m").textContent="Сохранено ✅"}catch(e){$("#m").textContent=e.message}};if(R)hitsBox()};
  draw()},
 async inbox(openId){const visit=nav,st=await api("inbox/status");let cur=openId||null,flt="all",chan="all",convs=[],built=0,editing=null,lastR=null,lastSig="",readSeq=0,listSeq=0,listSig="",polling=false,detach=null;
- const drafts=new Map(),sending=new Set();
+ const drafts=new Map(),sending=new Set();let syncComposer=null;
  const sig=r=>JSON.stringify(r.messages);
  const hue=n=>{let h=0;for(const c of String(n))h=(h*31+c.charCodeAt(0))%360;return h};
  const av=(n,s=50)=>`<span class="av" style="width:${s}px;height:${s}px;font-size:${Math.round(s*.42)}px;background:hsl(${hue(n)} 36% 40%)">${esc((String(n||"?").trim()[0]||"?").toUpperCase())}</span>`;
@@ -2465,6 +2465,8 @@ async inbox(openId){const visit=nav,st=await api("inbox/status");let cur=openId|
    const active=()=>alive()&&cur===id&&built===id&&tx.isConnected;
    tx.value=drafts.get(id)||"";
    tx.oninput=()=>{if(editing===null)drafts.set(id,tx.value);tx.style.height="auto";tx.style.height=Math.min(tx.scrollHeight,120)+"px";mode()};tx.oninput();
+   sd.disabled=tx.readOnly=sending.has(id);
+   syncComposer=sentId=>{if(sentId!==id||!active())return false;tx.value=drafts.get(id)||"";sd.disabled=tx.readOnly=false;tx.oninput();return true};
    const upload=async(file,f)=>{const fd=new FormData();fd.append("file",file,file.name);for(const k in f)fd.append(k,f[k]);
     const r=await fetch(`/admin/api/inbox/conv/${id}/send-file`,{method:"POST",headers:{Authorization:"Bearer "+tok},body:fd});if(r.status===401){localStorage.removeItem(T);tok="";boot();throw Error("401")}
     const j=await r.json().catch(()=>({}));if(!j.ok)throw Error(j.error||"Не отправилось ("+r.status+")")};
@@ -2515,7 +2517,7 @@ async inbox(openId){const visit=nav,st=await api("inbox/status");let cur=openId|
      if(active()){tx.value=mid!==null?(drafts.get(id)||""):"";tx.oninput();drawPend();await openChat(true)}
      if(alive())list();
     }catch(e){if(alive()&&e.message!=="401")toast(e.message||"Не удалось отправить сообщение",5000);if(active())drawPend()}
-    finally{sending.delete(id);sd.disabled=false;tx.readOnly=false;if(active()){mode();if(keep){tx.focus();tx.setSelectionRange(tx.value.length,tx.value.length)}}}
+    finally{sending.delete(id);sd.disabled=false;tx.readOnly=false;if(active()){mode();if(keep){tx.focus();tx.setSelectionRange(tx.value.length,tx.value.length)}}else if(syncComposer&&syncComposer(id))void openChat(true)}
    };   // одна отправка на диалог; ответ не трогает поле другого чата
    sd.onclick=()=>{if(locked)return finish(true);if(has())send()};
    tx.onkeydown=e=>{if(e.key==="Escape"&&editing!==null){e.preventDefault();if(!sending.has(id))stopEdit();return}if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229){e.preventDefault();if(tx.value.trim()||pends.length)send()}};   // Enter — отправить, Shift+Enter — новая строка
