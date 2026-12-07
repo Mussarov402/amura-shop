@@ -12,7 +12,12 @@
 3. http://pages.amura.kz — первые минуты после переключения домена Pages, пока GitHub выпускает сертификат;
 4. https://amura.kz по DNS — как было раньше (запасной, пока DNS amura.kz смотрит на GitHub).
 Источник, который не отвечает, пропускаем 5 минут. GitHub не ответил совсем — отдаём последнюю копию.
+
+С 07.12.2026 (репозиторий закрывается, GitHub Pages выключат) оба сайта отдают файлы из копии репозитория на самом
+сервере (ROOT — её обновляет deploy/pull.sh раз в минуту). Источники выше — только если копии нет (SITE_LOCAL=0).
 """
+import email.utils
+import mimetypes
 import os
 import threading
 import time
@@ -37,6 +42,68 @@ _img_size = [0]
 IMG_MAX, IMG_ONE = 40 * 1024 * 1024, 400 * 1024
 _down = {}                                           # источник -> до какого времени не пробовать
 _lock = threading.Lock()
+ROOT = os.path.dirname(os.path.abspath(__file__))
+MIME = {".html": "text/html; charset=utf-8", ".js": "application/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
+        ".json": "application/json; charset=utf-8", ".webmanifest": "application/manifest+json; charset=utf-8",
+        ".txt": "text/plain; charset=utf-8", ".svg": "image/svg+xml", ".webp": "image/webp", ".png": "image/png",
+        ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".ico": "image/x-icon", ".woff2": "font/woff2", ".woff": "font/woff",
+        ".ttf": "font/ttf", ".bin": "application/octet-stream", ".pdf": "application/pdf", ".xml": "application/xml"}
+NF = (404, {"Content-Type": "text/html; charset=utf-8"},
+      '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+      '<title>Страница не найдена — AMURA</title><body style="font-family:system-ui,sans-serif;text-align:center;padding:60px 16px">'
+      '<h1 style="font-size:22px">Страница не найдена</h1><p><a href="/">На главную AMURA</a></p></body>'.encode())
+LOCAL_HOSTS = RTL_HOSTS | {"pages.amura.kz", "opt.amura.kz", "mussarov402.github.io"}
+
+
+def local_on():
+    """Копия репозитория на сервере есть — сайты отдаём из неё."""
+    return os.environ.get("SITE_LOCAL", "1") != "0" and os.path.isfile(os.path.join(ROOT, "index.html"))
+
+
+def _local(path):
+    """Файл сайта из копии репозитория — как отдавал GitHub Pages: папка без «/» — 301 на «папка/», в папке — index.html,
+    «/shop/legal/offer» — offer.html; нет файла — 404. Служебные файлы (private_path) не отдаём."""
+    path = path.split("?", 1)[0].lstrip("/")
+    if ".." in path.split("/") or private_path(path):
+        return NF
+    full = os.path.join(ROOT, path)
+    if path and os.path.isdir(full):
+        if not path.endswith("/"):
+            return 301, {"Location": "/" + path + "/"}, b""
+        full = os.path.join(full, "index.html")
+    elif not path:
+        full = os.path.join(ROOT, "index.html")
+    elif not os.path.isfile(full) and os.path.isfile(full + ".html"):
+        full += ".html"
+    if not os.path.isfile(full) or private_path(os.path.relpath(full, ROOT).replace(os.sep, "/")):
+        return NF
+    for _ in range(3):                              # pull.sh как раз переписывает файл — читаем ещё раз
+        st = os.stat(full)
+        with open(full, "rb") as f:
+            body = f.read()
+        if len(body) == st.st_size:
+            break
+        time.sleep(0.05)
+    ext = os.path.splitext(full)[1].lower()
+    ctype = MIME.get(ext) or mimetypes.guess_type(full)[0] or "application/octet-stream"
+    return 200, {"Content-Type": ctype, "Last-Modified": email.utils.formatdate(st.st_mtime, usegmt=True),
+                 "ETag": f'W/"{int(st.st_mtime):x}-{st.st_size:x}"'}, body
+
+
+def _local_url(url):
+    """Путь файла сайта, если адрес — наш сайт (amura.kz, pages, github.io/amura-shop) и копия есть; иначе None."""
+    if not local_on():
+        return None
+    rest = url.split("://", 1)[-1]
+    host, _, path = rest.partition("/")
+    host = host.split(":")[0].lower()
+    if host not in LOCAL_HOSTS:
+        return None
+    if host.endswith("github.io"):
+        if not (path + "/").startswith("amura-shop/"):
+            return None
+        path = path[len("amura-shop"):]
+    return path.split("?", 1)[0].lstrip("/")
 
 
 def site():
@@ -106,8 +173,11 @@ class _Resp:
 
 
 def site_get(url, **kw):
-    """GET файла сайта (https://amura.kz/...). amura.kz не отвечает по TLS (DNS переключают на этот сервер, а сертификата
-    ещё нет) — тот же файл с серверов GitHub Pages напрямую под именем amura.kz. Каталог и опт не останавливаются."""
+    """GET файла сайта (https://amura.kz/...). Есть копия репозитория на сервере — файл из неё (без сети).
+    Иначе по сети; amura.kz не отвечает по TLS — тот же файл с серверов GitHub Pages напрямую под именем amura.kz."""
+    path = _local_url(url)
+    if path is not None:
+        return _Resp(*_local(path))
     try:
         return requests.get(url, **kw)
     except (requests.exceptions.SSLError, requests.exceptions.ConnectionError) as e:
@@ -152,6 +222,12 @@ def fetch(path, kind="opt"):
     store = _img if path.startswith("img/") else _cache
     with _lock:
         hit = store.get(key)
+    if local_on():                                  # копия репозитория на сервере — читаем файл, кэш не нужен
+        if kind == "opt" and path in OWN:
+            res = _local(f"opt/{path}")
+            if res[0] != 404:
+                return res
+        return _local(path)
     if hit and now - hit[0] < _ttl(path):
         return hit[1:]
     try:
@@ -224,7 +300,7 @@ def serve():
         resp.headers[k] = v
     t = _ttl(path)
     resp.headers["Cache-Control"] = "no-cache" if t <= 60 else f"public, max-age={t}"
-    return resp
+    return _cond(resp)
 
 
 def serve_opt():
@@ -243,6 +319,16 @@ def serve_opt():
     for k, v in headers.items():
         resp.headers[k] = v
     resp.headers["Cache-Control"] = "no-cache" if _ttl(path) <= 60 else "public, max-age=3600"
+    return _cond(resp)
+
+
+def _cond(resp):
+    """304 на повторный запрос браузера (If-None-Match / If-Modified-Since), как у GitHub Pages."""
+    if resp.status_code == 200 and (request.headers.get("If-None-Match") or request.headers.get("If-Modified-Since")):
+        try:
+            resp.make_conditional(request)
+        except Exception:
+            pass
     return resp
 
 

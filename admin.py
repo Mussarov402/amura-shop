@@ -2208,7 +2208,7 @@ def banners_admin():
     d = banners_saved()
     if not d:                                  # ещё не сохраняли — берём баннеры, которые сейчас на сайте
         try:
-            d = oh.requests.get(f"{oh.SITE_URL}/banners.json", timeout=10).json()
+            d = oh._site_get(f"{oh.SITE_URL}/banners.json", timeout=10).json()
         except Exception:
             d = {"autoplaySec": 6, "slides": []}
     return jsonify(ok=True, saved=bool(banners_saved is not None and d), **_clean_banners(d))

@@ -1,4 +1,6 @@
-"""opt.amura.kz и amura.kz: сайты отдаёт сервер, файлы — с GitHub Pages (pages.amura.kz, затем GitHub напрямую под amura.kz)."""
+"""opt.amura.kz и amura.kz без копии репозитория на сервере (SITE_LOCAL=0): файлы — с GitHub Pages (pages.amura.kz,
+затем GitHub напрямую под amura.kz). С копией — tests/test_site_local.py."""
+import os
 import unittest
 from unittest import mock
 
@@ -15,6 +17,9 @@ class OptSite(unittest.TestCase):
         opt_site._down.clear()
         self.c = app.test_client()
         self.urls = []
+        env = mock.patch.dict(os.environ, {"SITE_LOCAL": "0"})
+        env.start()
+        self.addCleanup(env.stop)
 
     def fake(self, pages=None, github=None, http=None, old=None):
         """Источники: словари путь -> (код, заголовки, тело); None — источник не отвечает (нет DNS, чужой сертификат)."""

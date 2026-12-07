@@ -22,7 +22,7 @@
     TG_WEBHOOK_SECRET   случайная строка для адреса вебхука
     ORDER_SECRET        случайная строка для подписи ссылок на PDF
     PUBLIC_URL          https://api.amura.kz   (свой домен — переезд сервера без смены адресов вебхуков)
-    SITE_URL            https://mussarov402.github.io/amura-shop   (оттуда берётся img/index.json)
+    SITE_URL            https://amura.kz   (адрес файлов сайта: img/index.json, catalog.json, фото; старый github.io — тоже amura.kz)
     WHOLESALE_TAG       тег контрагента в МойСклад, открывающий оптовые цены (по умолчанию «опт»)
 """
 import bg
@@ -59,6 +59,8 @@ ORDER_SECRET = os.environ.get("ORDER_SECRET", "").encode()
 PUBLIC_URL = os.environ.get("PUBLIC_URL", "").rstrip("/")
 DEFAULT_API = "https://api.amura.kz"
 SITE_URL = os.environ.get("SITE_URL", "").rstrip("/")
+if "github.io" in SITE_URL:       # репозиторий закрыт, GitHub Pages выключен (07.12.2026) — файлы сайта на amura.kz
+    SITE_URL = "https://amura.kz"
 OPT_URL = "https://opt.amura.kz"   # адрес оптового сайта для клиентов (SITE_URL — технический адрес файлов на GitHub Pages)
 RTL_URL = "https://amura.kz"
 
@@ -1181,7 +1183,7 @@ def too_many(ip, limit=5, window=600):
 @bp.after_request
 def cors(resp):
     origin = request.headers.get("Origin", "")
-    allowed = {SITE_URL.split("/amura-shop")[0], "https://amura.kz", "https://www.amura.kz", "https://opt.amura.kz", "https://admin.amura.kz"}
+    allowed = {SITE_URL.split("/amura-shop")[0], "https://mussarov402.github.io", "https://amura.kz", "https://www.amura.kz", "https://opt.amura.kz", "https://admin.amura.kz"}
     if origin in allowed:
         resp.headers["Access-Control-Allow-Origin"] = origin
         resp.headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization"
@@ -1756,7 +1758,7 @@ def _thumb_png(pid):
             with open(path, "rb") as f:
                 raw = f.read()
         else:
-            r = requests.get(f"{SITE_URL}/img/{pid}.webp", timeout=6)
+            r = _site_get(f"{SITE_URL}/img/{pid}.webp", timeout=6)
             raw = r.content if r.ok else b""
         if raw:
             from PIL import Image
