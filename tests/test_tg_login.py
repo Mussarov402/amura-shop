@@ -68,8 +68,33 @@ class TgLogin(unittest.TestCase):
     def poll(self, n, consent=False):
         return self.c.get(f"/auth/tg/poll?nonce={n}" + ("&consent=1" if consent else "")).get_json()
 
-    def contact(self, phone, user_id=555):
-        return self.bot({"contact": {"phone_number": phone, "user_id": user_id, "first_name": "Аня"}})
+    def contact(self, phone, user_id=555, answer="ok"):
+        """Номер кнопкой, затем «Да, это я» (вход — только после подтверждения, аудит 07.12.2026)."""
+        r = self.bot({"contact": {"phone_number": phone, "user_id": user_id, "first_name": "Аня"}})
+        ask = [k for k in self.sent if "Это вы входите" in str(k.get("text", ""))]
+        if answer and ask:
+            data = json.loads(ask[-1]["reply_markup"])["inline_keyboard"][0][0 if answer == "ok" else 1]["callback_data"]
+            self.c.post("/tg/s3", json={"callback_query": {"id": "q1", "data": data, "message": {"chat": {"id": 555}, "message_id": 7, "text": "?"}}})
+        return r
+
+    def test_confirm_required_and_no_cancels(self):
+        """Без «Да» токена нет; «Нет, не я» — вход отменён, владельцу предупреждение; чужой чат кнопку нажать не может."""
+        alerts = []
+        old = oh.alert
+        oh.alert = lambda key, text, every=600: alerts.append(text)
+        self.addCleanup(setattr, oh, "alert", old)
+        n = self.start()
+        self.contact("+7 701 111 22 33", answer=None)
+        ask = [k for k in self.sent if "Это вы входите" in str(k.get("text", ""))][-1]
+        self.assertIn("Время:", ask["text"])
+        self.assertIsNone(self.poll(n)["token"])                              # пока не нажали «Да» — входа нет
+        data = json.loads(ask["reply_markup"])["inline_keyboard"][0][0]["callback_data"]
+        self.c.post("/tg/s3", json={"callback_query": {"id": "q", "data": data, "message": {"chat": {"id": 999}, "message_id": 7, "text": "?"}}})
+        self.assertIsNone(self.poll(n)["token"])                              # чужой чат — не считается
+        no = json.loads(ask["reply_markup"])["inline_keyboard"][0][1]["callback_data"]
+        self.c.post("/tg/s3", json={"callback_query": {"id": "q", "data": no, "message": {"chat": {"id": 555}, "message_id": 7, "text": "?"}}})
+        self.assertEqual(self.c.get(f"/auth/tg/poll?nonce={n}").status_code, 404)   # вход отменён
+        self.assertTrue(any("отклонил вход" in a for a in alerts))
 
     def test_asks_phone_no_login_without_it(self):
         n = self.start()
@@ -95,7 +120,7 @@ class TgLogin(unittest.TestCase):
         self.assertEqual(self.tgid, {"cid-sms": "555"})
         self.assertIn("@anya_k", self.cards["cid-sms"]["description"])                                   # Telegram — дополнительно
         self.assertEqual(self.saved, [("cid-sms", "вход через Telegram")])
-        self.assertIn("remove_keyboard", self.sent[-2]["reply_markup"])
+        self.assertTrue(any("remove_keyboard" in str(k.get("reply_markup", "")) for k in self.sent))       # кнопку номера убираем
 
     def test_old_tg_client_without_phone_gets_it(self):
         self.by_tg = dict(self.cards["cid-tg"])                                                          # входил раньше через Telegram без номера
