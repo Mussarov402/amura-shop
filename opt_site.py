@@ -185,6 +185,17 @@ def fetch(path, kind="opt"):
     return res
 
 
+DENY_EXT = (".py", ".sh", ".md", ".yml", ".yaml", ".toml", ".cfg", ".ini", ".sql", ".db", ".sqlite", ".env", ".lock", ".pyc", ".log")
+DENY_DIR = ("tests/", "deploy/", "docs/", ".git", ".github/", ".claude/", ".env", "__pycache__/")
+DENY_NAME = {"requirements.txt", "Procfile", "render.yaml", "runtime.txt"}
+
+
+def private_path(path):
+    """Служебные файлы репозитория (код сервера, сценарии, документы) сайты не отдают (аудит безопасности 07.12.2026)."""
+    p = path.lower()
+    return p.endswith(DENY_EXT) or p.startswith(DENY_DIR) or p.rsplit("/", 1)[-1] in {n.lower() for n in DENY_NAME} or ("/." in "/" + p and not p.startswith(".well-known/"))
+
+
 @bp.before_app_request
 def serve():
     kind = site()
@@ -201,6 +212,8 @@ def serve():
         return Response("Method Not Allowed", 405)
     if ".." in path:
         return redirect("/", 302)
+    if private_path(path):
+        return Response("Not Found", 404)
     code, headers, body = fetch(path, kind)
     resp = Response(body, status=code)
     for k, v in headers.items():
@@ -223,6 +236,8 @@ def serve_opt():
         return redirect(f"{OPT_ORIGIN}/{path}", 302)
     if path == "opt" or path.startswith("opt/") or ".." in path:
         return redirect("/", 302)
+    if private_path(path):
+        return Response("Not Found", 404)
     code, headers, body = fetch(path, "opt")
     resp = Response(body, status=code)
     for k, v in headers.items():

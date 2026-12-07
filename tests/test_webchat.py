@@ -79,6 +79,10 @@ class WebchatTest(unittest.TestCase):
         bad = self.c.post("/chat/send", data={"token": tok, "file": (io.BytesIO(b"MZ"), "x.exe", "application/x-msdownload")},
                           content_type="multipart/form-data")
         self.assertEqual(bad.status_code, 400)
+        svg = self.c.post("/chat/send", data={"token": tok, "file": (io.BytesIO(b"<svg onload=alert(1)>"), "x.svg", "image/svg+xml")},
+                          content_type="multipart/form-data")
+        self.assertEqual(svg.status_code, 400)                                    # SVG — нельзя (скрипт в картинке, аудит 07.12.2026)
+        self.assertEqual(self.c.get(path).headers["X-Content-Type-Options"], "nosniff")
 
     def test_inbox_channel_and_pdf(self):
         tok = self.c.post("/chat/start").get_json()["token"]

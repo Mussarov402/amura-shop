@@ -159,6 +159,18 @@ def pay_text():
     return saved or os.environ.get("PAY_MESSAGE", "").replace("\\n", "\n").strip() or PAY_MESSAGE_DEFAULT
 
 
+SAFE_INLINE = ("image/jpeg", "image/png", "image/webp", "image/gif", "image/heic", "image/heif", "application/pdf")
+
+
+def safe_mime(mime):
+    """Тип файла клиента для показа в браузере (аудит безопасности 07.12.2026): картинки, PDF, аудио и видео — как есть;
+    остальное (SVG, HTML, XML и пр. — в них может быть скрипт) — только скачиванием. → (тип, можно ли показывать)."""
+    m = str(mime or "").split(";")[0].strip().lower()
+    if m in SAFE_INLINE or m.startswith(("audio/", "video/")):
+        return m, True
+    return "application/octet-stream", False
+
+
 def meta(entity, eid):
     return {"meta": {"href": f"{API}/entity/{entity}/{eid}", "type": entity, "mediaType": "application/json"}}
 
@@ -1282,6 +1294,17 @@ def _sup_cost(item):
         return 0
 
 
+def _qty(v):
+    """Количество из запроса: только целое от 1 до 100 000; «1.5», «abc», NaN, бесконечность — 0 (позиция пропускается)."""
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return 0
+    if f != f or f in (float("inf"), float("-inf")):
+        return 0
+    return int(f) if 0 < f <= 100000 else 0
+
+
 def _sup_exp(item):
     try:
         import suppliers
@@ -1380,11 +1403,14 @@ def order_core(d, key, ip, me, source="с сайта", panel=False, paid=None):
             lines.append(line)
         if short:
             return dict(ok=False, error="Не хватает товара — " + "; ".join(short), short=True), 409
-    for p in ([] if paid else (d.get("items") or [])[:1000 if panel else 200]):
+    items_in = d.get("items") if isinstance(d.get("items"), list) else []
+    for p in ([] if paid else items_in[:1000 if panel else 200]):
+        if not isinstance(p, dict):                                 # мусор вместо позиции — пропускаем (аудит 07.12.2026: было 500)
+            continue
         item = cat.get(str(p.get("id")))
         if not item and panel:                                      # из системы: товар без остатка вне каталога — из МойСклад
             item = panel_item(str(p.get("id")))
-        qty = int(p.get("qty") or 0)
+        qty = _qty(p.get("qty"))
         if not item or qty <= 0:
             continue
         stock = int(item.get("qty") or 0)
