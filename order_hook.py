@@ -1910,6 +1910,9 @@ def tg_webhook(secret):
         return "", 403
     u = request.get_json(silent=True) or {}
     if u.get("callback_query"):
+        if str(u["callback_query"].get("data") or "").startswith("lg:"):      # «Это вы входите?» — система AMURA и сайт
+            login_callback(u["callback_query"])
+            return "", 200
         if str(u["callback_query"].get("data") or "").startswith("sup:"):     # сосед-поставщик: «Есть, готовлю» / «Нет в наличии»
             import sup_orders
             sup_orders.on_callback(u["callback_query"])
@@ -2356,6 +2359,60 @@ def auth_sms_verify():
 _tg_login = {}   # nonce -> {"t": время, "token": ..., "new": bool}
 
 
+def device_of(ua):
+    """Устройство и браузер по User-Agent — для подтверждения входа в боте («iPhone · Safari»)."""
+    u = str(ua or "")
+    dev = ("iPhone" if "iPhone" in u else "iPad" if "iPad" in u else "Android" if "Android" in u else "Windows" if "Windows" in u
+           else "Mac" if "Macintosh" in u else "Linux" if "Linux" in u else "")
+    br = ("Яндекс Браузер" if "YaBrowser" in u else "Edge" if "Edg/" in u else "Opera" if "OPR/" in u else "Firefox" if "Firefox" in u
+          else "Chrome" if ("Chrome" in u or "CriOS" in u) else "Safari" if "Safari" in u else "")
+    return " · ".join(x for x in (dev, br) if x) or "неизвестное устройство"
+
+
+def login_ask(chat, what, device, at, prefix, nonce):
+    """«Это вы входите?» с кнопками — вход выдаётся только после «Да» в том же чате (аудит безопасности 07.12.2026:
+    чужая ссылка входа, открытая по ошибке, больше не отдаёт доступ тому, кто её прислал)."""
+    when = datetime.fromtimestamp(at, ALMATY).strftime("%d.%m %H:%M")
+    tg("sendMessage", chat_id=chat, text=f"🔐 Это вы входите {what}?\nУстройство: {device}\nВремя: {when} (Алматы)\n\n"
+       "Если вы не нажимали «Войти» сами — нажмите «Нет».",
+       reply_markup=json.dumps({"inline_keyboard": [[{"text": "✅ Да, это я", "callback_data": f"lg:{prefix}:{nonce}:ok"},
+                                                      {"text": "❌ Нет, не я", "callback_data": f"lg:{prefix}:{nonce}:no"}]]}))
+
+
+def login_callback(cq):
+    """Кнопки «Да, это я» / «Нет, не я»: lg:a:<nonce> — система AMURA, lg:c:<nonce> — сайт (вход покупателя)."""
+    data, chat = str(cq.get("data") or ""), str(((cq.get("message") or {}).get("chat") or {}).get("id") or "")
+    parts = data.split(":")
+    if len(parts) != 4:
+        return
+    _, kind, nonce, ans = parts
+    if kind == "a":
+        import admin
+        text = admin.login_answer(nonce, chat, ans == "ok")
+    else:
+        text = _tg_answer(nonce, chat, ans == "ok")
+    try:
+        tg("answerCallbackQuery", callback_query_id=cq.get("id"), text=text[:190])
+        msg = cq.get("message") or {}
+        tg("editMessageText", chat_id=chat, message_id=msg.get("message_id"), text=(msg.get("text") or "") + "\n\n" + text)
+    except Exception as e:
+        print("Подтверждение входа: ответ не показан:", str(e)[:150], flush=True)
+
+
+def _tg_answer(nonce, chat, yes):
+    v = _tg_login.get(nonce)
+    if not v or not v.get("pending") or str(v.get("chat")) != str(chat):
+        return "Запрос входа устарел — нажмите «Войти через Telegram» на сайте ещё раз."
+    p = v.pop("pending")
+    if not yes:
+        _tg_login.pop(nonce, None)
+        alert("tglogin", f"покупатель (Telegram {chat}) отклонил вход на сайт: «это не я» — устройство {v.get('device', '?')}. "
+              "Возможна попытка входа по чужой ссылке.", every=60)
+        return "Вход отменён ❌ Никто не вошёл в ваш аккаунт."
+    v.update(token=p["token"], cid=p["cid"], new=p["new"])
+    return "Готово, вы вошли в AMURA ✅ Вернитесь на сайт."
+
+
 @bp.route("/auth/tg/start", methods=["POST", "OPTIONS"])
 def auth_tg_start():
     if request.method == "OPTIONS":
@@ -2366,7 +2423,7 @@ def auth_tg_start():
     for k in [k for k, v in _tg_login.items() if now - v["t"] > 900]:
         _tg_login.pop(k, None)
     nonce = secrets.token_urlsafe(18).replace("-", "a").replace("_", "b")
-    _tg_login[nonce] = {"t": now, "token": None, "new": False, "me": session_cid(),
+    _tg_login[nonce] = {"t": now, "token": None, "new": False, "me": session_cid(), "device": device_of(request.headers.get("User-Agent")),
                         "site": RTL_URL if request.headers.get("Origin", "") in (RTL_URL, "https://www.amura.kz") else OPT_URL}
     return jsonify(ok=True, nonce=nonce)
 
@@ -2432,9 +2489,9 @@ def handle_tg_phone(msg, chat):
     if username and f"@{username}".lower() not in (cp.get("description") or "").lower():     # Telegram — дополнительно к номеру
         ms("PUT", f"/entity/counterparty/{cp['id']}", json={"description": ((cp.get("description") or "").rstrip() + "\n" + note).strip()})
     _tg_wait.pop(str(chat), None)
-    v.update(token=make_token(cp["id"]), cid=cp["id"], new=new or not profile(cp)["city"])
-    tg("sendMessage", chat_id=chat, text="Готово, вы вошли в AMURA ✅\nВернитесь на сайт — личный кабинет уже открыт.",
-       reply_markup=json.dumps({"remove_keyboard": True}))
+    v["pending"] = {"token": make_token(cp["id"]), "cid": cp["id"], "new": new or not profile(cp)["city"]}   # выдаём после «Да»
+    tg("sendMessage", chat_id=chat, text="Номер получен ✅", reply_markup=json.dumps({"remove_keyboard": True}))
+    login_ask(chat, "на сайт AMURA", v.get("device", "неизвестное устройство"), v["t"], "c", nonce)
     tg("sendMessage", chat_id=chat, text="Сайт AMURA:",
        reply_markup=json.dumps({"inline_keyboard": [[{"text": "Открыть сайт", "url": v.get("site", OPT_URL) + "/#me"}]]}))
 

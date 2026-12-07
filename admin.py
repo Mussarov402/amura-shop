@@ -121,9 +121,31 @@ def handle_admin_login(nonce, chat):
         oh.tg("sendMessage", chat_id=chat, text="У вас нет доступа к панели. Попросите владельца добавить вас в разделе «Команда».")
     elif not v:
         oh.tg("sendMessage", chat_id=chat, text="Ссылка устарела, обновите страницу входа.")
-    else:
-        v.update(ok=True, role="owner" if not me else "staff", chat=str(chat))
-        oh.tg("sendMessage", chat_id=chat, text="Вход в панель AMURA подтверждён ✅ Вернитесь в браузер.")
+    elif v.get("asked"):
+        oh.tg("sendMessage", chat_id=chat, text="По этой ссылке вход уже запрошен — ответьте на сообщение выше.")
+    else:                                            # вход — только после «Да, это я» (аудит безопасности 07.12.2026)
+        v.update(asked=True, role="owner" if not me else "staff", chat=str(chat))
+        oh.login_ask(chat, "в систему AMURA", v.get("device", "неизвестное устройство"), v["t"], "a", nonce)
+
+
+def login_answer(nonce, chat, yes):
+    """Ответ на «Это вы входите в систему AMURA?»: «Да» — вход открыт в браузере; «Нет» — ссылка аннулирована, владельцу сообщение."""
+    v = _logins.get(nonce)
+    if not v or not v.get("asked") or v.get("ok") or v.get("denied") or str(v.get("chat")) != str(chat):
+        return "Запрос входа устарел — обновите страницу входа."
+    if not yes:
+        v["denied"] = True
+        who_ = "владелец" if v.get("role") == "owner" else "сотрудник"
+        try:
+            oh.tg("sendMessage", chat_id=oh.OWNER, text=f"⚠️ Кто-то пытался войти в систему AMURA по ссылке ({who_}, Telegram {chat}) — "
+                  f"вход отклонён кнопкой «Нет, не я». Устройство: {v.get('device', '?')}, IP {v.get('ip', '?')}. "
+                  "Не открывайте ссылки входа, присланные другими людьми.")
+        except Exception as e:
+            print("Оповещение об отклонённом входе не отправлено:", e, flush=True)
+        return "Вход отклонён ❌ Владелец предупреждён."
+    v["ok"] = True
+    threading.Thread(target=_notify_login, args=(v.get("role", "owner"), str(chat), v.get("ip", "?")), daemon=True).start()
+    return "Вход в систему AMURA подтверждён ✅ Вернитесь в браузер."
 
 
 _codes = {}     # ключ входа -> {"code", "t", "tries", "chat", "role"}
@@ -217,7 +239,7 @@ def login_start():
     for k in [k for k, v in _logins.items() if now - v["t"] > 600]:
         _logins.pop(k, None)
     nonce = secrets.token_urlsafe(18).replace("-", "a").replace("_", "b")
-    _logins[nonce] = {"t": now, "ok": False}
+    _logins[nonce] = {"t": now, "ok": False, "device": oh.device_of(request.headers.get("User-Agent")), "ip": oh.client_ip()}
     me = oh.tg("getMe")["result"]["username"] if oh.BOT else ""
     return jsonify(ok=True, nonce=nonce, link=f"https://t.me/{me}?start=adm_{nonce}")
 
@@ -227,6 +249,9 @@ def login_poll():
     v = _logins.get(request.args.get("nonce", ""))
     if not v:
         return jsonify(ok=False, error="Ссылка устарела"), 404
+    if v.get("denied"):
+        _logins.pop(request.args["nonce"], None)
+        return jsonify(ok=False, error="Вход отклонён в Telegram"), 403
     if v["ok"]:
         _logins.pop(request.args["nonce"], None)
         return jsonify(ok=True, token=make_admin_token(v.get("role", "owner"), v.get("chat")))
