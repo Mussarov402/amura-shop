@@ -159,7 +159,7 @@ def send():
         if len(data) > MAX_FILE:
             return jsonify(ok=False, error="Файл больше 10 МБ"), 413
         mime = f.mimetype or "application/octet-stream"
-        if not (mime.startswith("image/") or mime == "application/pdf"):
+        if mime.split(";")[0].lower() not in oh.SAFE_INLINE:          # SVG и прочее — нельзя (в SVG может быть скрипт)
             return jsonify(ok=False, error="Можно прислать фото или PDF"), 400
         fid = store(chat, data, mime, f.filename or "file")
         if mime.startswith("image/"):
@@ -226,5 +226,7 @@ def file(file_id):
         r = d.run("SELECT data, mime, name, chat_id FROM webchat_file WHERE id=%s", (file_id,), one=True)
     if not chat or not r or r[3] != chat:
         return "", 404
-    return Response(bytes(r[0]), mimetype=r[1] or "application/octet-stream",
-                    headers={"Cache-Control": "private, max-age=86400", "Content-Disposition": f"inline; filename=\"{re.sub(r'[^A-Za-z0-9._-]', '_', r[2] or 'file')}\""})
+    mime, inline = oh.safe_mime(r[1])
+    return Response(bytes(r[0]), mimetype=mime,
+                    headers={"Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff",
+                             "Content-Disposition": f"{'inline' if inline else 'attachment'}; filename=\"{re.sub(r'[^A-Za-z0-9._-]', '_', r[2] or 'file')}\""})

@@ -158,6 +158,12 @@ def _t0():
 
 
 @app.after_request
+def _nosniff(resp):
+    resp.headers.setdefault("X-Content-Type-Options", "nosniff")     # браузер не угадывает тип файла (аудит 07.12.2026)
+    return resp
+
+
+@app.after_request
 def _slow(resp):
     from flask import g
     import time

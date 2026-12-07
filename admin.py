@@ -2510,8 +2510,9 @@ def inbox_file(file_id):
             data, mime = out, "audio/mpeg"
     import io
     from flask import send_file
+    mime, inline = oh.safe_mime(mime)                    # HTML / SVG из мессенджера — только скачиванием (аудит 07.12.2026)
     return send_file(io.BytesIO(data), mimetype=mime, conditional=True, max_age=86400,       # conditional — поддержка Range, без неё Safari не играет аудио
-                     as_attachment=bool(request.args.get("dl")), download_name=request.args.get("name") or fname)
+                     as_attachment=bool(request.args.get("dl")) or not inline, download_name=request.args.get("name") or fname)
 
 
 def _media_mod(file_id):
@@ -2531,7 +2532,10 @@ def inbox_photo(file_id):
             data, mime = _media_mod(file_id).download(file_id)
         except Exception as e:
             return str(e), 502
-        return oh.Response(data, mimetype=mime if mime.startswith("image/") else "image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
+        m, inline = oh.safe_mime(mime)
+        return oh.Response(data, mimetype=m if inline else "application/octet-stream",
+                           headers={"Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff",
+                                    **({} if inline else {"Content-Disposition": "attachment; filename=file"})})
     info = oh.tg("getFile", file_id=file_id)["result"]
     r = oh.requests.get(f"https://api.telegram.org/file/bot{oh.BOT}/{info['file_path']}", timeout=30)
     return oh.Response(r.content, mimetype="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
