@@ -3,6 +3,10 @@
 #   curl -fsSL https://raw.githubusercontent.com/Mussarov402/amura-shop/main/deploy/bootstrap.sh | bash
 # Секретов не содержит и не просит. Дальше сервер сам раз в минуту забирает изменения с GitHub (deploy/pull.sh)
 # и сообщает итог системе AMURA (подписью ключа сервера). Повторный запуск безопасен.
+# С 07.12.2026 репозиторий закрытый: эта ссылка и клон по https без входа не работают. Новый сервер — так: на нём
+# ssh-keygen -t ed25519 -N "" -f /etc/amura/deploy_key, публичную часть — в GitHub (Settings → Deploy keys, только чтение),
+# затем GIT_SSH_COMMAND="ssh -i /etc/amura/deploy_key" git clone git@github.com:Mussarov402/amura-shop.git /opt/amura/app
+# и bash /opt/amura/app/deploy/bootstrap.sh (клон уже есть — скрипт его обновит).
 set -euo pipefail
 REPO="https://github.com/Mussarov402/amura-shop.git"
 APP=/opt/amura/app
@@ -21,7 +25,8 @@ echo "== 3/5 Код системы AMURA с GitHub (только чтение) =
 id amura >/dev/null 2>&1 || useradd -m -s /bin/bash amura
 mkdir -p /opt/amura /etc/amura /var/lib/amura /var/backups/amura
 chmod 700 /etc/amura /var/backups/amura
-if [ -d "$APP/.git" ]; then git -C "$APP" fetch -q origin main && git -C "$APP" reset -q --hard origin/main
+if [ -d "$APP/.git" ]; then       # закрытый репозиторий по https не отдаётся — тогда код обновит deploy/pull.sh по ключу
+  if GIT_TERMINAL_PROMPT=0 git -C "$APP" fetch -q origin main; then git -C "$APP" reset -q --hard origin/main; fi
 else git clone -q --depth 50 "$REPO" "$APP"; fi
 echo "== 4/5 Ключ сервера (секретная часть остаётся только на сервере) =="
 python3 "$APP/deploy/report.py" keygen

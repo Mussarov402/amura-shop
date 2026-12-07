@@ -5,6 +5,8 @@
               в те же Telegram-уведомления (раздела «Сервер» в системе AMURA нет — слово владельца).
 /ops/env    — переменные приложения (ключи МойСклад, площадок и т. д.) для переезда: запрос подписан ключом сервера,
               ответ зашифрован его публичным ключом box (X25519 + HKDF-SHA256 + AES-GCM) — прочитать может только этот сервер.
+/ops/deploy-key — публичная часть ключа развёртывания сервера (git pull закрытого репозитория, только чтение) и как
+              сервер последний раз забрал код (ssh/https, время). Секретная часть ключа с сервера не уходит.
 /.well-known/acme-challenge/<token> — на Render: проверка Let's Encrypt для сервера пересылается на сервер (http, его IP),
               чтобы сертификаты amura.kz, opt, admin, api выпустились ДО смены DNS — после переключения нет минут без https.
 Секретов в коде и в чате нет: ключи сервера публичные, секретные части остаются на сервере.
@@ -41,6 +43,26 @@ def verify(body, sig, key):
         return True
     except (InvalidSignature, ValueError, TypeError):
         return False
+
+
+DEPLOY_DIR = os.environ.get("AMURA_DEPLOY_DIR", "/opt/amura")
+
+
+def _read(name, limit=400):
+    try:
+        with open(os.path.join(DEPLOY_DIR, name), encoding="utf-8") as f:
+            return f.read(limit).strip()
+    except OSError:
+        return ""
+
+
+@bp.get("/ops/deploy-key")
+def deploy_key():
+    pub = _read("deploy_key.pub")
+    if not re.fullmatch(r"ssh-ed25519 [A-Za-z0-9+/=]+( [\w.@-]+)?", pub):   # только публичный ключ, ничего другого не отдаём
+        pub = ""
+    via = _read("fetch.txt", 80)
+    return jsonify(ok=bool(pub), pub=pub, fetch=via)
 
 
 @bp.post("/ops/hello")
