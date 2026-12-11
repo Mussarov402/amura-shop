@@ -648,17 +648,17 @@ const bindPay=re=>{
  document.querySelectorAll("[data-payr]").forEach(b=>b.onclick=async()=>{b.disabled=true;try{const r=await api("money/ops/"+b.dataset.payr+"/retry",{method:"POST"});toast(r.op.status==="sent"?"Проведено в МойСклад №"+r.op.msNumber+" ✓":"Пока не проведено: "+r.op.error,5000);re()}catch(e){b.disabled=false;if(e.message!=="401")alert(e.message)}})};
 const ovOpen=()=>{const ov=document.createElement("div");ov.className="ovx";ov.style.cssText="position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9998;display:flex;align-items:flex-end;justify-content:center";document.body.appendChild(ov);ov.innerHTML='<div class="eo"><div class="mut">Загружаю…</div></div>';ov.onclick=e=>{if(e.target===ov)ov.remove()};return ov};
 /* «− Расход»: сколько и на что потратили — расходный ордер из кассы или исходящий платёж со счёта; контрагент необязателен */
-const expenseForm=async re=>{const ov=ovOpen(),box=ov.querySelector(".eo"),close=()=>ov.remove();let M;
+const expenseForm=async re=>{const ov=ovOpen(),box=ov.querySelector(".eo");let M,busy=false;const close=()=>{if(!busy)ov.remove()};ov.onclick=e=>{if(e.target===ov)close()};
  try{M=await api("money/meta")}catch(e){box.innerHTML='<div class="b x" style="white-space:normal">'+esc(e.message)+'</div><button class="btn ghost" style="margin-top:10px" id="exc">Закрыть</button>';$("#exc").onclick=close;return}
- const today=new Date(Date.now()+5*3600e3).toISOString().slice(0,10),R=M.recentExpenses||[];
- const E=[...R.map(id=>M.expenses.find(x=>x.id===id)).filter(Boolean),...M.expenses.filter(x=>!R.includes(x.id)&&x.name!=="Перемещение")];
+ const today=new Date(Date.now()+5*3600e3).toISOString().slice(0,10),items=M.expenses.filter(x=>x.name!=="Перемещение");
+ const R=(M.recentExpenses||[]).map(id=>items.find(x=>x.id===id)).filter(Boolean),E=[...R,...items.filter(x=>!R.some(a=>a.id===x.id))];
  const S={sum:"",expense:(E[0]||{}).id||"",account:M.accounts.some(a=>a.id===M.lastAccount)?M.lastAccount:(M.accounts[0]||{}).id||"",day:today,descr:"",agent:null};
  const opt=(L,v)=>L.map(x=>`<option value="${esc(x.id)}" ${x.id===v?"selected":""}>${esc(x.name)}</option>`).join("");
  const keep=()=>{S.sum=$("#exs").value;S.day=$("#exd").value;S.descr=$("#exn").value;S.expense=$("#exe").value;S.account=$("#exa").value};
- const draw=()=>{box.innerHTML=`<div style="display:flex;justify-content:space-between;gap:10px;align-items:center;margin-bottom:10px"><div style="font-weight:800;font-size:17px">Расход</div><button class="btn ghost" id="exx" aria-label="Закрыть">✕</button></div>
+ const draw=()=>{if(busy)return;box.innerHTML=`<div style="display:flex;justify-content:space-between;gap:10px;align-items:center;margin-bottom:10px"><div style="font-weight:800;font-size:17px">Расход</div><button class="btn ghost" id="exx" aria-label="Закрыть">✕</button></div>
   <div class="exg"><label class="mut">Сумма, ₸<input id="exs" type="number" inputmode="decimal" min="0" step="any" value="${esc(S.sum)}" placeholder="0"></label><label class="mut">Дата<input id="exd" type="date" max="${today}" value="${esc(S.day)}"></label></div>
   <label class="mut exl">На что<input id="exn" value="${esc(S.descr)}" maxlength="500" placeholder="Например: чайник, личные расходы" autocomplete="off"></label>
-  <label class="mut exl">Статья расходов<select id="exe">${R.length?`<optgroup label="Недавние">${opt(E.slice(0,R.filter(id=>M.expenses.some(x=>x.id===id)).length),S.expense)}</optgroup><optgroup label="Все">${opt(E.slice(R.filter(id=>M.expenses.some(x=>x.id===id)).length),S.expense)}</optgroup>`:opt(E,S.expense)}</select></label>
+  <label class="mut exl">Статья расходов<select id="exe">${R.length?`<optgroup label="Недавние">${opt(R,S.expense)}</optgroup><optgroup label="Все">${opt(E.slice(R.length),S.expense)}</optgroup>`:opt(E,S.expense)}</select></label>
   <label class="mut exl">Откуда<select id="exa">${opt(M.accounts,S.account)}</select></label>
   <div class="mut exl">Контрагент <span style="font-weight:400">— необязательно</span></div>${S.agent?`<div class="row" style="padding:6px 0"><div class="grow"><b>${esc(S.agent.name)}</b></div><button class="btn ghost" id="exa0">Убрать</button></div>`:`<div class="eos"><input id="exq" placeholder="Не выбран — «Прочие расходы»" autocomplete="off"><div id="exr"></div></div>`}
   <div class="mut" style="margin:10px 0">В МойСклад: ${S.account==="cash"?"расходный ордер из кассы":"исходящий платёж со счёта"} со статьёй «${esc((M.expenses.find(x=>x.id===S.expense)||{}).name||"")}», контрагент — ${S.agent?esc(S.agent.name):"«Прочие расходы»"}.</div>
@@ -668,12 +668,12 @@ const expenseForm=async re=>{const ov=ovOpen(),box=ov.querySelector(".eo"),close
   if($("#exa0"))$("#exa0").onclick=()=>{keep();S.agent=null;draw()};
   if($("#exq")){let tm;$("#exq").oninput=e=>{clearTimeout(tm);const q=e.target.value.trim();tm=setTimeout(async()=>{if(q.length<2)return $("#exr").innerHTML="";try{const r=await api("money/agents?q="+encodeURIComponent(q));$("#exr").innerHTML=r.agents.slice(0,8).map((a,i)=>`<button data-g="${i}"><span class="srn">${esc(a.name)}</span></button>`).join("")||'<div class="mut">Не найден</div>';
    $("#exr").querySelectorAll("[data-g]").forEach(b=>b.onclick=()=>{keep();S.agent=r.agents[+b.dataset.g];draw()})}catch(x){$("#exr").innerHTML='<div class="mut">'+esc(x.message)+'</div>'}},350)}}
-  $("#exg").onclick=async()=>{keep();const v=Math.abs(parseFloat(S.sum)||0);if(!v)return $("#exm").textContent="Введите сумму";if(!S.expense)return $("#exm").textContent="Выберите статью расходов";
+  $("#exg").onclick=async()=>{if(busy)return;keep();const v=Math.abs(parseFloat(S.sum)||0);if(!v)return $("#exm").textContent="Введите сумму";if(!S.expense)return $("#exm").textContent="Выберите статью расходов";
    const en=(M.expenses.find(x=>x.id===S.expense)||{}).name||"",an=(M.accounts.find(x=>x.id===S.account)||{}).name||"";
-   if(!confirm(`Расход ${fmt(v)} ₸ · ${en}${S.descr?" · "+S.descr:""}\nОткуда: ${an}. Провести в МойСклад?`))return;const b=$("#exg");b.disabled=true;b.textContent="Провожу…";
-   try{const r=await api("money/expense",{method:"POST",body:JSON.stringify({sum:v,expense:S.expense,account:S.account,day:S.day,descr:S.descr,agent:S.agent?S.agent.id:""})});close();
+   if(!confirm(`Расход ${fmt(v)} ₸ · ${en}${S.descr?" · "+S.descr:""}\nОткуда: ${an}. Провести в МойСклад?`))return;busy=true;const b=$("#exg");for(const el of box.querySelectorAll("button,input,select"))el.disabled=true;b.textContent="Провожу…";
+   try{const r=await api("money/expense",{method:"POST",body:JSON.stringify({sum:v,expense:S.expense,account:S.account,day:S.day,descr:S.descr,agent:S.agent?S.agent.id:""})});busy=false;close();
     toast(r.op.status==="sent"?"Расход записан в МойСклад №"+r.op.msNumber+" ✓":r.op.status==="error"?"МойСклад не принял: "+r.op.error:"Сохранено. МойСклад не ответил — проведётся автоматически",6000);re()}
-   catch(e){b.disabled=false;b.textContent="Записать расход";if(e.message!=="401")$("#exm").textContent=e.message}}};
+   catch(e){busy=false;if(!ov.isConnected)return;draw();if(e.message!=="401")$("#exm").textContent=e.message}}};
  draw();setTimeout(()=>{const i=$("#exs");if(i)i.focus()},50)};
 /* Перемещение денег между своими счётом и кассой: два документа в МойСклад (расход со статьёй «Перемещение» + приход) */
 const transferForm=async re=>{const ov=ovOpen(),box=ov.querySelector(".eo"),close=()=>ov.remove();let M;
