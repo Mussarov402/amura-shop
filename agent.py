@@ -1612,6 +1612,11 @@ def new_request(kind, ch, p, comment, text):
         auto, why = False, (f"коридор не проверен: {getattr(e, 'message', str(e))}" if kind in PRICE_KINDS else "")
     if why:
         text += f" ({why})"
+    if not auto and kind == "wb_price" and p.get("price") is not None and p.get("discount") is None:
+        try:                                         # цена в кабинете при подаче: «неактуальна» в close_same — только для повышений
+            p["_was"] = round(cur_price(ch, ident_of(kind, p))[2], 2)
+        except Exception as e:
+            print("Цена WB при подаче заявки:", str(e)[:120], flush=True)
     if not auto:
         old = _same_open(kind, ch.key, p)
         if old:
@@ -1816,8 +1821,8 @@ def close_superseded():
 
 
 def close_same():
-    """Ждущие «Да» заявки на цены: уже стоит в кабинете — «выполнено (уже стоит)»; WB, где цена в кабинете уже не ниже цены
-    заявки (и больше 0), — «неактуальна» (владелец 04.11.2026: «Да, закрой»; и дальше автоматически). На площадку ничего не уходит,
+    """Ждущие «Да» заявки на цены: уже стоит в кабинете — «выполнено (уже стоит)»; WB-повышение (при подаче цена в кабинете была
+    ниже заявки), где цена в кабинете уже не ниже цены заявки (и больше 0), — «неактуальна» (владелец 04.11.2026: «Да, закрой»; и дальше автоматически). На площадку ничего не уходит,
     владельцу не пишем. Запускается после деплоя и раз в 10 минут."""
     with db() as d:
         rs = d.run("SELECT id, shop, params, kind FROM agent_req WHERE status='new' AND kind IN ('wb_price', 'ozon_price')", many=True) or []
@@ -1832,7 +1837,10 @@ def close_same():
                           (json.dumps({"note": "уже стоит: цена в кабинете совпадает с заявкой"}, ensure_ascii=False), time.time(),
                            "система (уже стоит)", rid))
                 n += 1
-            elif ch and kind == "wb_price" and p.get("price") is not None and p.get("discount") is None:
+            elif (ch and kind == "wb_price" and p.get("price") is not None and p.get("discount") is None
+                  and p.get("_was") is not None and float(p["price"]) > float(p["_was"])):
+                # только заявки на повышение (при подаче в кабинете было ниже): у снижения «в кабинете уже не ниже» значит,
+                # что заявка как раз актуальна (Менеджер WB/Ozon, 12.12.2026, № 3080); без цены при подаче — не закрываем
                 full = cur_price(ch, ident_of(kind, p))[2]
                 if full > 0 and full >= float(p["price"]):       # «Да, закрой» (владелец 04.11.2026): в кабинете уже не ниже заявки
                     with db() as d:
