@@ -34,7 +34,7 @@ class Unreserve(unittest.TestCase):
         with inbox.db() as d:
             for k in (unreserve.HOURS_KEY, unreserve.LIVE_KEY, unreserve.LAST_KEY):
                 inbox.set_setting(d, k, "")
-        self.assertTrue(unreserve.live())                        # по умолчанию — боевой (16.12.2026)
+        self.assertFalse(unreserve.live())                       # по умолчанию — проверка, до сверки Склада
         with sup_orders.db() as d:
             d.run("DELETE FROM sup_order")
         self.orders = {
