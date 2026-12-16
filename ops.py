@@ -65,6 +65,19 @@ def deploy_key():
     return jsonify(ok=bool(pub), pub=pub, fetch=via)
 
 
+@bp.get("/ops/unreserve-dry")
+def unreserve_dry():
+    """Сухой прогон автоснятия резерва — для сверки Складом до боевого режима: только номера заказов, дата, статус и число
+    позиций (без покупателей и сумм). В боевом режиме не отдаётся."""
+    import unreserve
+    if unreserve.live():
+        return jsonify(ok=False, error="боевой режим"), 404
+    r = unreserve.last() or {}
+    keep = ("number", "moment", "state", "positions", "units")
+    return jsonify(ok=True, at=r.get("at"), hours=r.get("hours"), error=r.get("error", ""),
+                   orders=[{k: x.get(k) for k in keep} for x in r.get("orders", [])])
+
+
 @bp.post("/ops/hello")
 def hello():
     if oh.too_many("ops:" + oh.client_ip(), limit=30, window=600):
