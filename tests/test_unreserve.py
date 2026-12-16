@@ -34,6 +34,7 @@ class Unreserve(unittest.TestCase):
         with inbox.db() as d:
             for k in (unreserve.HOURS_KEY, unreserve.LIVE_KEY, unreserve.LAST_KEY):
                 inbox.set_setting(d, k, "")
+        self.assertTrue(unreserve.live())                        # по умолчанию — боевой (16.12.2026)
         with sup_orders.db() as d:
             d.run("DELETE FROM sup_order")
         self.orders = {
@@ -84,7 +85,8 @@ class Unreserve(unittest.TestCase):
         unreserve.candidates(now=now)
         self.assertIn("moment<2026-12-09 15:00:00", self.filters[0])           # −48 ч, московское (UTC+3)
 
-    def test_dry_by_default(self):
+    def test_dry_mode(self):
+        unreserve.settings(on_live=False)
         r = unreserve.run()
         self.assertFalse(r["live"])
         self.assertEqual([x["number"] for x in r["orders"]], ["1001", "1007", "1009"])
