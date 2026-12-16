@@ -1287,6 +1287,26 @@ def kaspi_refund(iid):
     return jsonify(ok=True)
 
 
+@bp.route("/admin/api/unreserve", methods=["GET", "PUT", "POST"])
+@need("orders")
+def unreserve_admin():
+    """Автоснятие резерва: настройки (срок в часах, режим) и последний прогон; POST — прогон сейчас (проверка, без записи)."""
+    import unreserve
+    if request.method == "PUT":
+        if not is_admin():
+            return jsonify(ok=False, error="Менять может только владелец"), 403
+        b = request.get_json(silent=True) or {}
+        try:
+            unreserve.settings(h=int(b["hours"]) if b.get("hours") is not None else None,
+                               on_live=bool(b["live"]) if "live" in b else None)
+        except (TypeError, ValueError):
+            return jsonify(ok=False, error="Срок — число часов"), 400
+    if request.method == "POST":                   # МойСклад отвечает не сразу — прогон в фоне, итог придёт в «last»
+        import threading
+        threading.Thread(target=unreserve.run, kwargs={"force_dry": True}, daemon=True, name="unreserve-dry").start()
+    return jsonify(ok=True, **unreserve.settings(), last=unreserve.last(), on=modules.enabled("unreserve"))
+
+
 @bp.get("/admin/api/kaspipay/report")
 @guard
 def kaspi_report():
