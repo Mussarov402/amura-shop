@@ -38,7 +38,7 @@ function drawSuggest(w){
   const lw = w.toLowerCase();
   const brands = [...new Set(ALL.map(i => i.brand).filter(Boolean))].filter(b => b.toLowerCase().includes(lw))
     .sort((a, b) => b.toLowerCase().startsWith(lw) - a.toLowerCase().startsWith(lw) || a.localeCompare(b, "ru")).slice(0, 3);
-  const its = ALL.filter(i => (i.name + " " + (i.brand || "") + " " + (i.code || "") + " " + (i.article || "")).toLowerCase().includes(lw))
+  const its = ALL.filter(i => (i.name + " " + (i.brand || "") + " " + (i.code || "") + " " + (i.article || "") + " " + (i.barcode || "")).toLowerCase().includes(lw))
     .sort((a, b) => (window.popRank ? popRank(a) - popRank(b) : 0)).slice(0, 8 - brands.length);
   panel.innerHTML = `<div class="rs-list">
     ${brands.map(b => `<button type="button" class="rs-row" data-rs-brand="${esc(b)}"><span class="rs-ic" aria-hidden="true">🏷️</span><span class="rs-t">${bold(b, w)}<small>бренд</small></span></button>`).join("")}

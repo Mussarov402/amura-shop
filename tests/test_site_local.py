@@ -25,7 +25,7 @@ class SiteLocal(unittest.TestCase):
         for rel, data in (("index.html", b"<h1>rtl</h1>"), ("opt/index.html", b"<h1>opt</h1>"),
                           ("opt/manifest.webmanifest", b"{}"), ("shop/index.html", b"shop"),
                           ("shop/legal/offer.html", b"offer"), ("img/a.webp", b"RIFF"), ("catalog.json", b'{"items": []}'),
-                          ("app.py", b"SECRET = 1"), ("deploy/pull.sh", b"x"), (".mcp.json", b"{}")):
+                          ("vendor/zxing.min.js", b"ZX"), ("app.py", b"SECRET = 1"), ("deploy/pull.sh", b"x"), (".mcp.json", b"{}")):
             _w(r, rel, data)
         self.p = mock.patch.object(opt_site, "ROOT", r)
         self.p.start()
@@ -72,6 +72,14 @@ class SiteLocal(unittest.TestCase):
         self.assertEqual(self.get("/catalog.json", host="opt.amura.kz").data, b'{"items": []}')
         self.assertNotIn("Strict-Transport-Security", r.headers)
         self.assertEqual(self.get("/app.py", host="opt.amura.kz").status_code, 404)
+
+    def test_scanner_lib(self):
+        """Своя копия ZXing для сканера штрихкода (iPhone/Safari) — с обоих сайтов, кэшируется на час."""
+        for host in ("amura.kz", "opt.amura.kz"):
+            r = self.get("/vendor/zxing.min.js", host=host)
+            self.assertEqual((r.status_code, r.data), (200, b"ZX"), host)
+            self.assertEqual(r.headers["Content-Type"], "application/javascript; charset=utf-8")
+            self.assertEqual(r.headers["Cache-Control"], "public, max-age=3600")
 
     def test_not_modified(self):
         r = self.get("/catalog.json")
