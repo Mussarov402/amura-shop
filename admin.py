@@ -1563,6 +1563,44 @@ def shiplabels_make():
     return jsonify(ok=True, url=f"/labels/{tok}.pdf", count=len(items))
 
 
+@bp.post("/admin/api/stickers")
+def stickers_make():
+    """Свои наклейки: произвольный текст → PDF на термопринтер (58×40 / 75×120), ссылка как у этикеток заказов."""
+    import stickers
+    if not _can_plabels() and not (who() and "orders" in who()["perms"]):
+        return jsonify(ok=False, error="Нет доступа"), 401
+    if not modules.enabled("stickers"):
+        return jsonify(ok=False, error="Модуль «Свои наклейки» выключен"), 404
+    b = request.get_json(silent=True) or {}
+    try:
+        data, n = stickers.pdf(b.get("text", ""), stickers.opts(b))
+    except ValueError as e:
+        return jsonify(ok=False, error=str(e)), 400
+    now = time.time()
+    for k in [k for k, v in _labels.items() if now - v[0] > 1800]:
+        _labels.pop(k, None)
+    tok = secrets.token_urlsafe(18)
+    _labels[tok] = (now, data)
+    return jsonify(ok=True, url=f"/labels/{tok}.pdf", count=n)
+
+
+@bp.route("/admin/api/stickers/templates", methods=["GET", "POST"])
+@bp.route("/admin/api/stickers/templates/<int:tid>", methods=["DELETE"])
+def stickers_templates(tid=None):
+    import stickers
+    if not _can_plabels() and not (who() and "orders" in who()["perms"]):
+        return jsonify(ok=False, error="Нет доступа"), 401
+    if request.method == "POST":
+        b = request.get_json(silent=True) or {}
+        try:
+            stickers.save_template(b.get("name"), b.get("text", ""), stickers.opts(b))
+        except ValueError as e:
+            return jsonify(ok=False, error=str(e)), 400
+    elif request.method == "DELETE":
+        stickers.delete_template(tid)
+    return jsonify(ok=True, items=stickers.templates())
+
+
 @bp.get("/labels/<tok>.pdf")
 def labels_get(tok):
     from flask import Response
