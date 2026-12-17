@@ -989,6 +989,25 @@ def set_rtl_max(v):
     _cache.pop("rtlmax", None)
 
 
+def scan_on():
+    """Сканер штрихкода в поиске сайтов (опт и розница; владелец 17.12.2026 — по умолчанию включён). «Настройки → Сайты» (кэш 15 с)."""
+    def get():
+        import inbox
+        with inbox.db() as d:
+            return inbox.get_setting(d, "site_scan_off", "") != "1"
+    try:
+        return cached("scanon", 15, get)
+    except Exception:
+        return True
+
+
+def set_scan(on):
+    import inbox
+    with inbox.db() as d:
+        inbox.set_setting(d, "site_scan_off", "" if on else "1")
+    _cache.pop("scanon", None)
+
+
 @bp.route("/catalog")
 def catalog_route():
     try:
@@ -1036,7 +1055,8 @@ def catalog_route():
             hits = {"hits": h["hits"], "pop": h["pop"]} if h["pop"] else {}
         except Exception:
             hits = {}
-    ck = ("catjson", ws, closed, promo, mn, mx, card, kaspi, len(json.dumps(hits)) and hash(json.dumps(hits)))   # JSON и gzip — раз на обновление каталога
+    scan_off = not scan_on()
+    ck = ("catjson", ws, closed, promo, mn, mx, card, kaspi, scan_off, len(json.dumps(hits)) and hash(json.dumps(hits)))   # JSON и gzip — раз на обновление каталога
     hit = _cache.get(ck)
     if hit and hit[0] is data:
         body = hit[1]
@@ -1045,7 +1065,7 @@ def catalog_route():
         if data.get("supRetail"):                                 # розница: поставщик скрыт — без sup и его цены
             import suppliers
             its = suppliers.public_retail(its)
-        raw = json.dumps({"updated": data["updated"], "wholesale": ws, "items": its} | ({"poNote": data["poNote"]} if data.get("poNote") else {}) | ({"supRetail": True} if data.get("supRetail") else {}) | ({"closed": SITE_CLOSED} if closed else {}) | ({"promo": True} if promo else {}) | ({"minOrder": mn} if mn else {}) | ({"maxQty": mx} if request.args.get("mode") == "retail" else {}) | ({"cardPay": True} if card else {}) | ({"kaspiPay": True} if kaspi else {}) | hits,
+        raw = json.dumps({"updated": data["updated"], "wholesale": ws, "items": its} | ({"poNote": data["poNote"]} if data.get("poNote") else {}) | ({"supRetail": True} if data.get("supRetail") else {}) | ({"closed": SITE_CLOSED} if closed else {}) | ({"promo": True} if promo else {}) | ({"minOrder": mn} if mn else {}) | ({"maxQty": mx} if request.args.get("mode") == "retail" else {}) | ({"cardPay": True} if card else {}) | ({"kaspiPay": True} if kaspi else {}) | ({"scanOff": True} if scan_off else {}) | hits,
                          ensure_ascii=False, separators=(",", ":")).encode()
         body = (raw, gzip.compress(raw, 6))
         _cache[ck] = (data, body)

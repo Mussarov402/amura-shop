@@ -64,6 +64,23 @@ header.top{position:sticky;top:0;z-index:20;background:#0E3B2C;color:#F2F5F3;pad
 .search input{flex:1;min-width:0;border:0;padding:11px 14px;font-size:15px;color:#16201B;background:transparent}
 .search input:focus{outline:none}
 .search input::-webkit-search-cancel-button{-webkit-appearance:none}.qx{border:0;background:none;color:#8A968F;font-size:16px;padding:0 12px;cursor:pointer}.qx[hidden]{display:none}
+/* сканер штрихкода в поиске (владелец 17.12.2026): значок камеры → окно с камерой; на телефоне — на весь экран, на компьютере — окном */
+.qcam{border:0;background:none;color:#5C6B63;padding:0 12px 0 4px;cursor:pointer;display:grid;place-items:center}.qcam[hidden]{display:none}
+.qcam svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.scan{position:fixed;inset:0;z-index:10000;background:rgba(10,16,13,.72);display:flex;align-items:center;justify-content:center}
+.scan-b{position:relative;background:#0E1512;color:#fff;width:100%;height:100%;display:flex;flex-direction:column;overflow:hidden}
+.scan-v{position:relative;flex:1;min-height:0;background:#000;display:grid;place-items:center;overflow:hidden}
+.scan-v video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.scan-f{position:relative;width:min(78%,340px);aspect-ratio:1.6;border-radius:16px;box-shadow:0 0 0 100vmax rgba(0,0,0,.45);border:2px solid rgba(255,255,255,.9);transition:border-color .15s}
+.scan.ok .scan-f{border-color:#4ADE80}
+.scan-x{position:absolute;top:calc(10px + env(safe-area-inset-top));right:10px;z-index:2;width:40px;height:40px;border:0;border-radius:50%;background:rgba(0,0,0,.55);color:#fff;font-size:20px;cursor:pointer}
+.scan-p{padding:14px 16px calc(16px + env(safe-area-inset-bottom));display:grid;gap:10px;background:#0E1512}
+.scan-m{font-size:15px;font-weight:600;text-align:center;line-height:1.35}.scan-m small{display:block;font-weight:400;color:#A9C3B7;font-size:13px;margin-top:3px}
+.scan-in{display:flex;gap:8px}.scan-in input{flex:1;min-width:0;border:0;border-radius:10px;padding:11px 12px;font-size:16px;background:#fff;color:#16201B}
+.scan-in button,.scan-again{border:0;border-radius:10px;padding:0 16px;font-weight:700;font-size:15px;background:var(--brass,#C9A45C);color:#1b1408;cursor:pointer}
+.scan-again{padding:12px 16px}.scan-again[hidden]{display:none}
+.scan.off .scan-v{display:none}.scan.off .scan-b{height:auto;justify-content:flex-end}.scan.off .scan-p{padding-top:56px}
+@media (min-width:700px){.scan-b{width:480px;height:min(640px,90vh);border-radius:18px}.scan.off .scan-b{height:auto}}
 html.qon #viewHome .hero{display:none}   /* идёт поиск — баннеры скрыты, результат сразу под строкой, как на WB */
 .count{background:var(--brass);color:#1b1408;border-radius:99px;font-size:12px;font-weight:800;min-width:20px;height:20px;display:inline-grid;place-items:center;padding:0 6px}
 .brandsBar{background:#0E3B2C}
@@ -413,7 +430,7 @@ form.co{display:grid;gap:12px;padding-top:6px}
       <span class="brk" aria-hidden="true"></span>
       <button type="button" class="catBtn" id="catBtn" aria-label="Каталог брендов" aria-controls="catPanel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span>Каталог</span></button>
       <form class="search" id="searchForm" role="search">
-        <input id="q" type="search" placeholder="Бренд, товар или артикул" aria-label="Поиск" enterkeyhint="search" autocomplete="off" autocorrect="off" spellcheck="false"><button type="button" class="qx" id="qx" aria-label="Очистить поиск" hidden>✕</button>
+        <input id="q" type="search" placeholder="Бренд, товар или артикул" aria-label="Поиск" enterkeyhint="search" autocomplete="off" autocorrect="off" spellcheck="false"><button type="button" class="qx" id="qx" aria-label="Очистить поиск" hidden>✕</button><button type="button" class="qcam" id="qcam" aria-label="Сканировать штрихкод" title="Сканировать штрихкод" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 8v8M10 8v8M13.5 8v8M17 8v8"/></svg></button>
       </form>
       <nav class="topnav" aria-label="Разделы">
         <button type="button" data-view="fav"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-9.2-9.4C1.6 7.6 3.9 4.5 7.2 4.5c2 0 3.4 1.1 4.8 2.8 1.4-1.7 2.8-2.8 4.8-2.8 3.3 0 5.6 3.1 4.4 6.6-1.7 4.8-9.2 9.4-9.2 9.4Z"/></svg><span class="count" id="favCount2" hidden>0</span></span><span>Избранное</span></button>
@@ -701,6 +718,7 @@ async function refreshLive(){
     siteClosed(data.closed);
     window.CARD_PAY = RETAIL && !!data.cardPay;   // «Оплатить картой» (Freedom Pay) — включает владелец в системе AMURA
     window.KASPI_PAY = RETAIL && !!data.kaspiPay; // «Kaspi» (счёт через ApiPay) — тоже включает владелец
+    if(window.scanAllow) scanAllow(!data.scanOff);  // сканер штрихкода в поиске — выключатель в «Настройках → Сайты» (по умолчанию включён)
     if(!RETAIL && (data.minOrder || 0) !== MIN_ORDER){ MIN_ORDER = data.minOrder || 0; if(VIEW === "cart" && $("#sum")) renderSum(); }
     if(!!data.promo !== PROMO_ON){ PROMO_ON = !!data.promo; if(VIEW === "cart" && !document.activeElement?.matches("#drawerBody input")) renderCart(); }
     const typing = document.activeElement && document.activeElement.matches("#grid input, #sheet input");
@@ -721,7 +739,7 @@ function siteClosed(msg){
 }
 function filtered(){
   const q = st.q.toLowerCase();
-  let list = ALL.filter(i => (!st.brand || i.brand === st.brand) && (!q || (i.name + " " + i.brand + " " + (i.code||"") + " " + (i.article||"")).toLowerCase().includes(q)));
+  let list = ALL.filter(i => (!st.brand || i.brand === st.brand) && (!q || (i.name + " " + i.brand + " " + (i.code||"") + " " + (i.article||"") + " " + (i.barcode||"")).toLowerCase().includes(q)));
   if(st.sort === "new") list.sort((a,b) => (b.updated||"").localeCompare(a.updated||""));
   if(st.sort === "cheap") list.sort((a,b) => a.opt - b.opt);
   if(st.sort === "expensive") list.sort((a,b) => b.opt - a.opt);
@@ -969,6 +987,98 @@ $("#searchForm").onsubmit = e => { e.preventDefault(); if(VIEW !== "home") go("h
 const qSync = window.qSync = () => { $("#qx").hidden = !$("#q").value; document.documentElement.classList.toggle("qon", !!st.q); };
 $("#q").addEventListener("input", qSync);
 $("#qx").onclick = () => { $("#q").value = ""; qSync(); $("#q").focus(); if(st.q){ st.q = ""; st.shown = PAGE; render(); } };   // поиск из корзины/кабинета ведёт в каталог
+/* ===== Сканер штрихкода в поиске (владелец 17.12.2026). Значок камеры — на телефоне всегда, на компьютере — только если есть камера.
+   Распознаёт EAN-13/EAN-8/UPC/Code128 и QR: Chrome на Android — встроенным BarcodeDetector, iPhone/Safari и прочие — своей копией ZXing
+   (/vendor/zxing.min.js, та же, что в системе AMURA; грузится только по нажатию на камеру — главная не тяжелее).
+   Штрихкод → карточка товара (цена — по режиму сайта); QR со ссылкой на наш сайт — открываем её; не нашли — «Сканировать ещё».
+   Нет камеры или доступа — ввод цифр вручную. Выключатель — в системе AMURA, «Настройки → Сайты» (по умолчанию включён). */
+(function(){
+  const btn = $("#qcam"); if(!btn) return;
+  let allowed = true, hasCam = null;
+  const md = navigator.mediaDevices, coarse = matchMedia("(pointer:coarse)").matches;
+  const sync = () => { btn.hidden = !allowed || !(coarse || hasCam); };
+  window.scanAllow = on => { allowed = !!on; sync(); };
+  if(!coarse && md && md.enumerateDevices) md.enumerateDevices().then(ds => { hasCam = ds.some(d => d.kind === "videoinput"); sync(); }).catch(() => {});
+  sync();
+  const OUR = /^(www\.)?(opt\.)?amura\.kz$/i;
+  const FORMATS = ["ean_13", "ean_8", "upc_a", "upc_e", "code_128", "qr_code"];
+  let box = null, stream = null, zx = null, timer = null, stop = true;
+  const release = () => { stop = true; clearTimeout(timer); try{ zx && zx.reset(); }catch{} zx = null; if(stream) stream.getTracks().forEach(t => t.stop()); stream = null; };
+  const close = () => { release(); if(box){ box.remove(); box = null; } document.removeEventListener("keydown", onKey); };
+  const onKey = e => { if(e.key === "Escape") close(); };
+  const msg = (t, sub) => { box.querySelector(".scan-m").innerHTML = esc(t) + (sub ? `<small>${esc(sub)}</small>` : ""); };
+  function found(code){
+    code = String(code || "").trim(); if(!code) return;
+    if(/^https?:\/\//i.test(code)){                  // QR со ссылкой: наш сайт — открываем, чужой — не наш товар
+      let u = null; try{ u = new URL(code); }catch{}
+      if(u && (OUR.test(u.hostname) || u.host === location.host)){ close(); location.href = u.href; return; }
+      return miss(code);
+    }
+    const k = codeKey(code);
+    const byBar = ALL.filter(i => i.barcode && String(i.barcode).split(/[,;\s]+/).some(b => codeKey(b) === k));
+    const hit = byBar.length ? byBar : (exactItem(code) ? [exactItem(code)] : []);
+    if(!hit.length) return miss(code);
+    close();
+    if(hit.length === 1){ openProduct(hit[0]); return; }
+    $("#q").value = code; $("#searchForm").requestSubmit();   // несколько товаров с одним штрихкодом — списком
+  }
+  function miss(code){
+    release(); box.classList.add("off");
+    msg("Этого товара нет в каталоге AMURA", /^https?:/i.test(code) ? "Это ссылка не на наш сайт" : "Штрихкод " + code);
+    box.querySelector(".scan-again").hidden = false;
+  }
+  let last = "", lastAt = 0;
+  const hit = code => { const t = Date.now(); if(!code || stop || (code === last && t - lastAt < 1500)) return; last = code; lastAt = t;
+    try{ navigator.vibrate && navigator.vibrate(60); }catch{} box.classList.add("ok"); stop = true; setTimeout(() => found(code), 120); };
+  const loadZX = () => window.ZXing ? Promise.resolve() : new Promise((ok, no) => { const sc = document.createElement("script"); sc.src = "/vendor/zxing.min.js"; sc.onload = ok; sc.onerror = () => no(Error("load")); document.head.appendChild(sc); });
+  async function start(){
+    const v = box.querySelector("video");
+    box.classList.remove("off", "ok"); box.querySelector(".scan-again").hidden = true; msg("Наведите на штрихкод на упаковке"); stop = false;
+    try{
+      if(!md || !md.getUserMedia) throw Object.assign(Error("no camera"), { name: "NotFoundError" });
+      let det = null;
+      if("BarcodeDetector" in window){ try{ const sup = await BarcodeDetector.getSupportedFormats(); const f = FORMATS.filter(x => sup.includes(x)); if(f.includes("ean_13")) det = new BarcodeDetector({ formats: f }); }catch{} }
+      if(det){
+        stream = await md.getUserMedia({ video: { facingMode: "environment", width: { ideal: 1280 } }, audio: false });
+        if(stop){ release(); return; }
+        v.srcObject = stream; await v.play();
+        const loop = async () => { if(stop) return; try{ const r = await det.detect(v); if(r[0]) hit(r[0].rawValue); }catch{} if(!stop) timer = setTimeout(loop, 150); };
+        loop(); return;
+      }
+      msg("Включаю камеру…"); await loadZX(); if(stop || !box) return;
+      const F = ZXing.BarcodeFormat, hints = new Map();
+      hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS, [F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.CODE_128, F.QR_CODE]);
+      zx = new ZXing.BrowserMultiFormatReader(hints);
+      await zx.decodeFromConstraints({ video: { facingMode: "environment" }, audio: false }, v, r => { if(r) hit(r.getText()); });
+      stream = v.srcObject; if(!stop) msg("Наведите на штрихкод на упаковке");
+    }catch(e){
+      release(); if(!box) return; box.classList.add("off");
+      const n = (e && e.name) || "";
+      if(/NotAllowed|Security|Permission/i.test(n)) msg("Разрешите доступ к камере", "В настройках браузера для этого сайта — или введите цифры штрихкода ниже");
+      else if(/NotFound|Overconstrained|DevicesNotFound/i.test(n)) msg("Камера не найдена", "Введите цифры штрихкода ниже");
+      else msg("Камера недоступна", "Введите цифры штрихкода ниже");
+      box.querySelector(".scan-again").hidden = !md || !md.getUserMedia;
+    }
+  }
+  function open(){
+    if(box) return;
+    box = document.createElement("div"); box.className = "scan"; box.setAttribute("role", "dialog"); box.setAttribute("aria-label", "Сканер штрихкода");
+    box.innerHTML = `<div class="scan-b"><button type="button" class="scan-x" aria-label="Закрыть">✕</button>
+      <div class="scan-v"><video playsinline muted autoplay></video><div class="scan-f"></div></div>
+      <div class="scan-p"><div class="scan-m"></div><button type="button" class="scan-again" hidden>Сканировать ещё</button>
+      <form class="scan-in"><input inputmode="numeric" enterkeyhint="search" autocomplete="off" placeholder="Цифры штрихкода" aria-label="Цифры штрихкода"><button>Найти</button></form></div></div>`;
+    document.body.appendChild(box);
+    box.querySelector(".scan-x").onclick = close;
+    box.onclick = e => { if(e.target === box) close(); };
+    box.querySelector(".scan-again").onclick = () => { release(); start(); };
+    box.querySelector(".scan-in").onsubmit = e => { e.preventDefault(); const val = e.target.querySelector("input").value.trim(); if(val){ release(); found(val); } };
+    document.addEventListener("keydown", onKey);
+    start();
+  }
+  btn.onclick = e => { e.preventDefault(); e.stopPropagation(); $("#q").blur(); open(); };
+  addEventListener("pagehide", close);
+  document.addEventListener("visibilitychange", () => { if(document.hidden && box) close(); });
+})();
 $("#sort").onchange = e => { st.sort = e.target.value; render(); };
 function showMore(){
   const list = filtered(); if(list.length <= st.shown) return;

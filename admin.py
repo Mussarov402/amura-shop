@@ -3004,6 +3004,8 @@ def sites_admin():
         b = request.get_json(silent=True) or {}
         if b.get("id") in oh.SITES and "on" in b:
             oh.set_site(b["id"], bool(b["on"]))
+        if "scan" in b:
+            oh.set_scan(bool(b["scan"]))
         if "rtlMax" in b:
             try:
                 oh.set_rtl_max(float(b["rtlMax"] or 0))
@@ -3014,7 +3016,7 @@ def sites_admin():
                 oh.set_opt_min(float(b["optMin"] or 0))
             except (TypeError, ValueError):
                 return jsonify(ok=False, error="Минимальная сумма — число"), 400
-    return jsonify(ok=True, optMin=oh.opt_min(), rtlMax=oh.rtl_max(), sites=[{"id": k, "title": t, "on": oh.site_on(k)} for k, t in oh.SITES.items()])
+    return jsonify(ok=True, optMin=oh.opt_min(), rtlMax=oh.rtl_max(), scan=oh.scan_on(), sites=[{"id": k, "title": t, "on": oh.site_on(k)} for k, t in oh.SITES.items()])
 
 
 # ---------- подключаемые модули (по умолчанию выключены; см. modules.py) ----------

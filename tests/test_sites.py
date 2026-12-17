@@ -65,5 +65,31 @@ class Sites(unittest.TestCase):
         self.assertEqual(self.order("retail").status_code, 200)
 
 
+
+class Scanner(Sites):
+    """Сканер штрихкода в поиске сайтов (владелец 17.12.2026): по умолчанию включён, выключатель — «Настройки → Сайты»."""
+    def setUp(self):
+        super().setUp()
+        oh.set_scan(True)
+        self.addCleanup(lambda: oh.set_scan(True))
+
+    def cat(self, mode=""):
+        return json.loads(self.c.get("/catalog" + mode).data)
+
+    def test_default_on(self):
+        self.assertTrue(json.loads(self.c.get("/admin/api/sites").data)["scan"])
+        self.assertNotIn("scanOff", self.cat())
+        self.assertNotIn("scanOff", self.cat("?mode=retail"))
+
+    def test_switch_off_and_on(self):
+        r = json.loads(self.c.put("/admin/api/sites", data=json.dumps({"scan": False}), content_type="application/json").data)
+        self.assertFalse(r["scan"])
+        self.assertTrue(self.cat().get("scanOff"))
+        self.assertTrue(self.cat("?mode=retail").get("scanOff"))
+        self.assertTrue(r["sites"][0]["on"])                 # сайты не трогаем
+        r = json.loads(self.c.put("/admin/api/sites", data=json.dumps({"scan": True}), content_type="application/json").data)
+        self.assertTrue(r["scan"])
+        self.assertNotIn("scanOff", self.cat("?mode=retail"))
+
 if __name__ == "__main__":
     unittest.main()
