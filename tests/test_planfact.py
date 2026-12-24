@@ -37,10 +37,12 @@ class PlanFact(unittest.TestCase):
 
     def test_calc_today_month_bonus(self):
         def fact(a, b):
-            return {"sales": 2000000, "profit": 300000} if (b - a).days <= 1 else {"sales": 20000000, "profit": 7000000}
+            return {"sales": 2000000, "profit": 700000}            # каждый день одинаково; месяц — сумма дней
         r = planfact.calc(at(2027, 1, 10), fact)
         self.assertEqual((r["today"]["planRevenue"], r["today"]["pctRevenue"]), (1858065, 108))
         m = r["month"]
+        self.assertEqual(len(m["daily"]), 10)
+        self.assertEqual((m["daily"][0], m["planDailyRevenue"], m["daysInMonth"]), ({"day": 1, "revenue": 2000000, "profit": 700000}, 1858065, 31))
         self.assertEqual(m["planRevenueToDate"], round(57600000 / 31 * 10))
         self.assertEqual(m["daysLeft"], 21)
         self.assertEqual(m["needRevenuePerDay"], round((57600000 - 20000000) / 21))
@@ -55,7 +57,7 @@ class PlanFact(unittest.TestCase):
         self.assertFalse(r["hasPlan"])
         self.assertEqual(r["nextPlan"], "2027-01")
         self.assertIsNone(r["today"]["planRevenue"])
-        self.assertEqual((r["bonus"]["seller"], r["bonus"]["toThreshold"]), (0, 6399000))
+        self.assertEqual((r["bonus"]["seller"], r["bonus"]["toThreshold"]), (0, 6400000 - 24 * 1000))          # месяц — сумма 24 дней
 
     def test_save_validation(self):
         c = planfact.save({"months": {"2027-06": {"revenue": "70000000", "profit": 10000000, "days": 0}},
