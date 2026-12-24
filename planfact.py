@@ -98,10 +98,18 @@ def calc(now, fact):
                     "planRevenue": round(pd["revenue"]) if pd else None, "planProfit": round(pd["profit"]) if pd else None}
     out["today"]["pctRevenue"] = pct(today["sales"], pd and pd["revenue"])
     out["today"]["pctProfit"] = pct(today["profit"], pd and pd["profit"])
-    month = fact(m0, d0 + timedelta(days=1))
-    mon = {"factRevenue": round(month["sales"]), "factProfit": round(month["profit"]), "daysInPlan": n, "day": d0.day}
+    import concurrent.futures as cf
+    days = [m0 + timedelta(days=i) for i in range(d0.day - 1)]     # прошлые дни месяца — каждый отдельно (для графика), сегодня — уже есть
+    with cf.ThreadPoolExecutor(6) as ex:
+        past = list(ex.map(lambda x: fact(x, x + timedelta(days=1)), days))
+    daily = past + [today]
+    month = {"sales": sum(x["sales"] for x in daily), "profit": sum(x["profit"] for x in daily)}
+    mon = {"factRevenue": round(month["sales"]), "factProfit": round(month["profit"]), "daysInPlan": n, "day": d0.day,
+           "daysInMonth": calendar.monthrange(d0.year, d0.month)[1],
+           "daily": [{"day": i + 1, "revenue": round(x["sales"]), "profit": round(x["profit"])} for i, x in enumerate(daily)]}
     if pm:
         upto = min(d0.day, n)
+        mon["planDailyRevenue"], mon["planDailyProfit"] = round(pm["revenue"] / n), round(pm["profit"] / n)
         mon.update(planRevenueToDate=round(pm["revenue"] / n * upto), planProfitToDate=round(pm["profit"] / n * upto),
                    planRevenue=pm["revenue"], planProfit=pm["profit"])
         mon["pctRevenue"] = pct(month["sales"], mon["planRevenueToDate"])

@@ -428,8 +428,8 @@ def planfact_view():
     now = datetime.now(oh.ALMATY)
     d0 = now.replace(hour=0, minute=0, second=0, microsecond=0)
 
-    def fact(a, b):                                 # сегодняшнее — раз в минуту, месяц до сегодня — раз в 5 минут
-        ttl = 60 if b - a <= timedelta(days=1) else 300
+    def fact(a, b):                                 # сегодня — раз в минуту, прошедший день уже не меняется — раз в 6 часов
+        ttl = 60 if b > d0 else 21600
         return oh.cached(f"pf:{_ms_time(a)}:{_ms_time(b)}", ttl, lambda: _gross(_profit_rows(a, b)))
     try:
         data = planfact.calc(now, fact)

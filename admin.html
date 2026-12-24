@@ -210,9 +210,20 @@ input,textarea,select{font-family:inherit}input,textarea{font:15px inherit;font-
 .dlf{display:grid;gap:12px;margin-top:12px}.dlf label,.dlz label{display:grid;gap:4px;font-size:13.5px;font-weight:600}
 .dlf input,.dlz input{font:inherit;font-size:16px;font-weight:400;padding:10px 12px;border:1px solid #D5DCD7;border-radius:10px;background:#fff;width:100%;box-sizing:border-box}
 .dlf .dlck{display:flex;gap:8px;align-items:center;font-weight:500}.dlf .dlck input{width:auto}
-.pfg{display:grid;gap:12px;grid-template-columns:minmax(0,1fr);margin-bottom:8px}@media(min-width:900px){.pfg{grid-template-columns:repeat(3,minmax(0,1fr))}}
-.pfc .pft{font-size:17px;font-weight:700;margin-bottom:8px}.pfr{margin:8px 0}.pfv{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 6px;font-size:18px}.pfv b{font-size:20px}
+.pfg{display:grid;gap:12px;grid-template-columns:minmax(0,1fr);margin-bottom:12px}@media(min-width:900px){.pfg{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.pfc .pft{font-size:17px;font-weight:700;margin-bottom:8px}.pfr{margin:8px 0}.pfv{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 6px;font-size:18px}.pfv b{font-size:20px}.pfpl{font-size:13px}
 .pfp{margin-left:auto;font-weight:700;font-size:15px}.pfb{height:6px;border-radius:3px;background:#E6EBE8;margin-top:6px;overflow:hidden}.pfb i{display:block;height:100%;border-radius:3px}
+.pfhead{display:grid;grid-template-columns:112px minmax(0,1fr);gap:14px;align-items:center}.pfring{position:relative;width:112px;height:112px}.pfring svg{display:block}
+.pfrv{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}.pfrv b{font-size:22px}.pfrv span{font-size:11.5px;color:var(--mut)}
+.pfneed{margin-top:10px;padding:10px 12px;border-radius:10px;background:var(--bg);line-height:1.45}
+.pfbon{display:grid;grid-template-columns:1fr 1fr;gap:10px}.pfbon>div{background:var(--bg);border-radius:10px;padding:10px 12px}.pfbon b{font-size:22px;display:block;margin-top:2px}
+.pfscale{position:relative;height:12px;border-radius:6px;background:#E6EBE8;overflow:visible}.pfscale i{display:block;height:100%;border-radius:6px}.pfscale s{position:absolute;top:-4px;width:2px;height:20px;background:var(--g);transform:translateX(-1px)}
+.pfscl{position:relative;font-size:12.5px;margin-top:4px;height:16px}.pfscl span:first-child{font-weight:700}.pfscl span+span{position:absolute;top:18px;transform:translateX(-50%);white-space:nowrap;color:var(--mut)}
+.pfch{position:relative;margin-bottom:8px}.pfcg{display:grid;gap:16px;grid-template-columns:minmax(0,1fr);margin-top:8px}@media(min-width:900px){.pfcg{grid-template-columns:1fr 1fr}}
+.pfsvg{width:100%;height:auto;display:block;touch-action:pan-y}.pfcw{min-height:120px}.pfax{font-size:11px;fill:#5C6B63}
+.pfleg{display:flex;gap:16px;margin-top:10px;font-size:13px;color:var(--mut)}.pfleg i{display:inline-block;width:14px;height:4px;border-radius:2px;margin-right:6px;vertical-align:middle}.pfleg i.dash{background:repeating-linear-gradient(90deg,#8A968F 0 5px,transparent 5px 9px)}
+.pftip{position:absolute;z-index:5;background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:13px;box-shadow:0 6px 18px rgba(0,0,0,.1);pointer-events:none;min-width:150px}
+.pftab{margin-top:10px}.pftab table{width:100%;border-collapse:collapse;font-size:13px;margin-top:6px}.pftab th,.pftab td{text-align:right;padding:4px 6px;border-bottom:1px solid var(--line)}.pftab th:first-child,.pftab td:first-child{text-align:left}
 .pfm{display:grid;gap:8px;padding:10px 0;border-top:1px solid #E6EBE8}@media(min-width:900px){.pfm{grid-template-columns:200px repeat(3,minmax(0,1fr));align-items:end}}
 .stkg{display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}@media(min-width:900px){.stkg{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);align-items:start}}
 .stkp{background:#fff;border:1px dashed #9AA59E;border-radius:6px;box-sizing:border-box;display:flex;flex-direction:column;justify-content:space-between;overflow:hidden;max-width:100%;color:#000;font-family:"DejaVu Sans",system-ui,sans-serif;line-height:1.18}
@@ -764,24 +775,70 @@ const unresCard=()=>{const ov=ovOpen(),box=ov.querySelector(".eo");let poll;
  api("unreserve").then(draw).catch(e=>{box.innerHTML='<div class="b x" style="white-space:normal">'+esc(e.message)+'</div>'})};
 /* План / факт на главной (владелец 24.12.2026): сегодня, месяц с 1-го числа, премии; план — в настройке, «Изменить план» */
 const pfMoney=n=>n==null?"—":`<span style="white-space:nowrap">${fmt(Math.round(n))} ₸</span>`;
-const pfBar=(p)=>p==null?"":`<div class="pfb"><i style="width:${Math.min(100,Math.max(0,p))}%;background:${p>=100?"var(--ok,#1F7A4D)":p>=80?"#C9A227":"var(--bad,#B3261E)"}"></i></div>`;
+const pfTone=p=>p==null?"var(--mut)":p>=100?"var(--ok)":p>=80?"var(--warn)":"var(--bad)";
+const pfBar=p=>p==null?"":`<div class="pfb"><i style="width:${Math.min(100,Math.max(0,p))}%;background:${pfTone(p)}"></i></div>`;
+const pfShort=v=>{const a=Math.abs(v);return a>=1e6?(v/1e6).toLocaleString("ru-RU",{maximumFractionDigits:1})+" млн":a>=1e3?Math.round(v/1e3)+" тыс":String(Math.round(v))};
+/* кольцо выполнения: дуга до 100 %, сверх плана — полное кольцо */
+const pfRing=(p,label)=>{const r=42,c=2*Math.PI*r,f=p==null?0:Math.min(100,Math.max(0,p));return `<div class="pfring"><svg viewBox="0 0 100 100" width="112" height="112" role="img" aria-label="${label}: ${p==null?"плана нет":p+"%"}"><circle cx="50" cy="50" r="${r}" fill="none" stroke="#E6EBE8" stroke-width="9"/><circle cx="50" cy="50" r="${r}" fill="none" stroke="${pfTone(p)}" stroke-width="9" stroke-linecap="round" stroke-dasharray="${(c*f/100).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 50 50)"/></svg><div class="pfrv"><b>${p==null?"—":p+"%"}</b><span>${label}</span></div></div>`};
+/* график месяца: накопительно (факт — линия с заливкой, план — пунктир) или по дням (столбцы факта, план дня — пунктир) */
+const pfChart=(M,key,mode,W0)=>{const D=M.daily||[],N=M.daysInMonth||31,P=key==="revenue"?M.planDailyRevenue:M.planDailyProfit,PN=M.daysInPlan||N;
+ const W=Math.max(260,Math.round(W0||640)),H=W<480?190:220,L=46,R=10,T=12,B=26,iw=W-L-R,ih=H-T-B;let acc=0;const cum=D.map(d=>acc+=d[key]);
+ const planAt=d=>P==null?null:P*Math.min(d,PN);
+ const top=mode==="cum"?Math.max(1,...cum,planAt(N)||0):Math.max(1,...D.map(d=>d[key]),P||0);
+ const step=(()=>{const raw=top/4,p=Math.pow(10,Math.floor(Math.log10(raw))),m=raw/p;return (m<=1?1:m<=2?2:m<=5?5:10)*p})(),ymax=Math.ceil(top/step)*step;
+ const x=d=>L+(mode==="cum"?(d/N)*iw:((d-.5)/N)*iw),y=v=>T+ih-(Math.max(0,v)/ymax)*ih;
+ let g="";for(let v=0;v<=ymax+1;v+=step)g+=`<line x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}" stroke="#E6EBE8"/><text x="${L-6}" y="${y(v)+4}" text-anchor="end" class="pfax">${pfShort(v)}</text>`;
+ for(const d of (W<480?[1,10,20,N]:[1,5,10,15,20,25,N]))g+=`<text x="${mode==="cum"?x(d):x(d)}" y="${H-8}" text-anchor="middle" class="pfax">${d}</text>`;
+ let body="";
+ if(mode==="cum"){
+  if(P!=null)body+=`<path d="M${x(0)},${y(0)} L${x(PN)},${y(planAt(PN))}${PN<N?` L${x(N)},${y(planAt(PN))}`:""}" fill="none" stroke="#8A968F" stroke-width="2" stroke-dasharray="5 4"/>`;
+  if(D.length){const pts=[[x(0),y(0)],...cum.map((v,i)=>[x(i+1),y(v)])];
+   body+=`<path d="M${pts.map(p=>p.join(",")).join(" L")} L${x(D.length)},${y(0)} Z" fill="var(--ok)" opacity=".10"/><path d="M${pts.map(p=>p.join(",")).join(" L")}" fill="none" stroke="var(--ok)" stroke-width="2.5" stroke-linejoin="round"/><circle cx="${x(D.length)}" cy="${y(cum[cum.length-1])}" r="4.5" fill="var(--ok)" stroke="#fff" stroke-width="2"/>`}
+ }else{const bw=Math.max(3,iw/N-3);
+  body+=D.map(d=>{const h=ih-(y(d[key])-T);return `<rect x="${x(d.day)-bw/2}" y="${y(d[key])}" width="${bw}" height="${Math.max(0,ih-y(d[key])+T)}" rx="${Math.min(4,bw/2)}" fill="${P!=null&&d[key]>=P?"var(--ok)":"#7FA593"}"/>`}).join("");
+  if(P!=null)body+=`<line x1="${L}" x2="${x(Math.min(PN,N))+iw/N/2}" y1="${y(P)}" y2="${y(P)}" stroke="#8A968F" stroke-width="2" stroke-dasharray="5 4"/>`}
+ return `<svg viewBox="0 0 ${W} ${H}" class="pfsvg" data-mode="${mode}" data-key="${key}" role="img" aria-label="${mode==="cum"?"Накопительно с 1-го числа":"По дням"}: факт и план">${g}${body}<line class="pfx" x1="0" x2="0" y1="${T}" y2="${T+ih}" stroke="#5C6B63" stroke-width="1" visibility="hidden"/><rect x="${L}" y="${T}" width="${iw}" height="${ih}" fill="transparent" class="pfhit"/></svg>`};
+const pfHover=(wrap,M,key)=>{const tip=wrap.querySelector(".pftip");wrap.querySelectorAll(".pfsvg").forEach(svg=>{const mode=svg.dataset.mode,N=M.daysInMonth||31,P=key==="revenue"?M.planDailyRevenue:M.planDailyProfit,PN=M.daysInPlan||N,line=svg.querySelector(".pfx");
+ const VW=svg.viewBox.baseVal.width;const move=e=>{const r=svg.getBoundingClientRect(),vb=VW/r.width,px=(e.clientX-r.left)*vb,iw=VW-46-10;let d=mode==="cum"?Math.round((px-46)/iw*N):Math.ceil((px-46)/iw*N);d=Math.max(1,Math.min(N,d));
+  const D=M.daily||[],it=D[d-1];let cum=0;D.slice(0,d).forEach(z=>cum+=z[key]);const lx=mode==="cum"?46+d/N*iw:46+(d-.5)/N*iw;line.setAttribute("x1",lx);line.setAttribute("x2",lx);line.setAttribute("visibility","visible");
+  const plan=P==null?null:(mode==="cum"?P*Math.min(d,PN):(d<=PN?P:null));
+  tip.innerHTML=`<b>${d} число</b><div>Факт${mode==="cum"?" с 1-го":""}: ${it?pfMoney(mode==="cum"?cum:it[key]):"ещё не наступило"}</div>${plan!=null?`<div class="mut">План: ${pfMoney(plan)}</div>`:""}`;
+  tip.hidden=false;const wr=wrap.getBoundingClientRect();let tx=e.clientX-wr.left+12;if(tx+180>wr.width)tx=e.clientX-wr.left-192;tip.style.left=Math.max(0,tx)+"px";tip.style.top=(e.clientY-wr.top-10)+"px"};
+ const out=()=>{tip.hidden=true;line.setAttribute("visibility","hidden")};
+ svg.addEventListener("pointermove",move);svg.addEventListener("pointerdown",move);svg.addEventListener("pointerleave",out)})};
+let PFK="revenue";
 const planFact=async()=>{const box=$("#pf");if(!box)return;const n=nav;box.innerHTML='<div class="card pfc"><div class="mut">План / факт: загружаю из МойСклад…</div></div>';
  let r;try{r=await api("planfact")}catch(e){if(n===nav&&$("#pf"))box.innerHTML=`<div class="card pfc"><div class="b x" style="white-space:normal">План / факт: ${esc(e.message)}</div></div>`;return}
  if(n!==nav||!$("#pf"))return;const T=r.today,M=r.month,B=r.bonus;
- const row=(l,f,p,pc)=>`<div class="pfr"><div class="mut">${l}</div><div class="pfv"><b>${pfMoney(f)}</b>${p!=null?`<span class="mut"> из ${pfMoney(p)}</span>`:""}${pc!=null?`<span class="pfp" style="color:${pc>=100?"var(--ok,#1F7A4D)":pc>=80?"#9A7A10":"var(--bad,#B3261E)"}">${pc}%</span>`:""}</div>${pfBar(pc)}</div>`;
+ const row=(l,f,p,pc)=>`<div class="pfr"><div class="mut">${l}</div><div class="pfv"><b>${pfMoney(f)}</b>${pc!=null?`<span class="pfp" style="color:${pfTone(pc)}">${pc>=100?"▲":"▼"} ${pc}%</span>`:""}</div>${p!=null?`<div class="mut pfpl">план ${pfMoney(p)}</div>`:""}${pfBar(pc)}</div>`;
  const mon=new Date(r.date+"T12:00:00").toLocaleDateString("ru-RU",{month:"long"});
- box.innerHTML=`<div class="dbh" style="display:flex;justify-content:space-between;align-items:center;gap:8px">План / факт<button class="btn sm ghost" id="pfe">Изменить план</button></div>
+ const bmax=Math.max(B.threshold*1.5,(M.factProfit||0)*1.05,1),bpos=v=>Math.min(100,Math.max(0,v/bmax*100));
+ const draw=()=>{box.innerHTML=`<div class="dbh" style="display:flex;justify-content:space-between;align-items:center;gap:8px">План / факт<button class="btn sm ghost" id="pfe">Изменить план</button></div>
  ${r.hasPlan?"":`<div class="card pfc" style="margin-bottom:12px"><div class="mut">На ${mon} плана нет${r.nextPlan?" — план начинается с "+new Date(r.nextPlan+"-15T12:00:00").toLocaleDateString("ru-RU",{month:"long",year:"numeric"}):""}. Ниже — факт.</div></div>`}
- <div class="pfg"><div class="card pfc"><div class="pft">Сегодня</div>${row("Выручка",T.factRevenue,T.planRevenue,T.pctRevenue)}${row("Валовая прибыль",T.factProfit,T.planProfit,T.pctProfit)}</div>
- <div class="card pfc"><div class="pft">Месяц, с 1-го числа</div>${row("Выручка",M.factRevenue,M.planRevenueToDate,M.pctRevenue)}${row("Валовая прибыль",M.factProfit,M.planProfitToDate,M.pctProfit)}
-  ${M.planRevenue!=null?`<div class="mut" style="margin-top:8px">План месяца: ${pfMoney(M.planRevenue)} выручки, ${pfMoney(M.planProfit)} прибыли${M.daysInPlan&&M.daysInPlan<31?" (дней в плане: "+M.daysInPlan+")":""}.</div>
-  <div style="margin-top:6px">${M.daysLeft?`Чтобы догнать план, нужно в день <b>${pfMoney(M.needRevenuePerDay)}</b> выручки и <b>${pfMoney(M.needProfitPerDay)}</b> прибыли — ещё ${M.daysLeft} дн.`:`До плана месяца осталось <b>${pfMoney(M.needRevenuePerDay)}</b> выручки и <b>${pfMoney(M.needProfitPerDay)}</b> прибыли — сегодня последний день.`}</div>`:""}</div>
- <div class="card pfc"><div class="pft">Премии за ${mon}</div>
-  <div class="pfr"><div class="mut">${esc(B.sellerName)} — ${String(B.sellerPct).replace(".",",")}% от прибыли сверх ${pfMoney(B.threshold)}</div><div class="pfv"><b>${pfMoney(B.seller)}</b></div></div>
-  <div class="pfr"><div class="mut">${esc(B.pickerName)} — ${String(B.pickerPct).replace(".",",")}% от того же прироста</div><div class="pfv"><b>${pfMoney(B.picker)}</b></div></div>
-  <div class="mut" style="margin-top:6px">${B.over>0?`Прибыль месяца выше порога на ${pfMoney(B.over)}.`:`До порога премий осталось ${pfMoney(B.toThreshold)} прибыли.`}</div></div></div>
+ <div class="pfg">
+  <div class="card pfc"><div class="pft">Сегодня</div><div class="pfhead">${pfRing(T.pctRevenue,"выручки")}<div>${row("Выручка",T.factRevenue,T.planRevenue,T.pctRevenue)}</div></div>${row("Валовая прибыль",T.factProfit,T.planProfit,T.pctProfit)}</div>
+  <div class="card pfc"><div class="pft">Месяц, с 1-го числа</div><div class="pfhead">${pfRing(M.pctRevenue,"выручки")}<div>${row("Выручка",M.factRevenue,M.planRevenueToDate,M.pctRevenue)}</div></div>${row("Валовая прибыль",M.factProfit,M.planProfitToDate,M.pctProfit)}
+   ${M.planRevenue!=null?`<div class="pfneed">${M.daysLeft?`Чтобы догнать план — в день<br><b>${pfMoney(M.needRevenuePerDay)}</b> выручки и <b>${pfMoney(M.needProfitPerDay)}</b> прибыли<span class="mut"> · ещё ${M.daysLeft} дн.</span>`:`До плана месяца: <b>${pfMoney(M.needRevenuePerDay)}</b> выручки и <b>${pfMoney(M.needProfitPerDay)}</b> прибыли · сегодня последний день`}</div>
+   <div class="mut" style="margin-top:6px">План месяца: ${pfMoney(M.planRevenue)} выручки, ${pfMoney(M.planProfit)} прибыли${M.daysInPlan<M.daysInMonth?" (дней в плане: "+M.daysInPlan+")":""}</div>`:""}</div>
+  <div class="card pfc"><div class="pft">Премии за ${mon}</div>
+   <div class="pfbon"><div><div class="mut">${esc(B.sellerName)} · ${String(B.sellerPct).replace(".",",")}%</div><b>${pfMoney(B.seller)}</b></div><div><div class="mut">${esc(B.pickerName)} · ${String(B.pickerPct).replace(".",",")}%</div><b>${pfMoney(B.picker)}</b></div></div>
+   <div class="mut" style="margin:12px 0 4px">Прибыль месяца и порог премий</div>
+   <div class="pfscale" role="img" aria-label="Прибыль месяца ${fmt(M.factProfit)} ₸, порог ${fmt(B.threshold)} ₸"><i style="width:${bpos(M.factProfit)}%;background:${M.factProfit>=B.threshold?"var(--ok)":"#7FA593"}"></i><s style="left:${bpos(B.threshold)}%"></s></div>
+   <div class="pfscl"><span>${pfMoney(M.factProfit)}</span><span style="left:${bpos(B.threshold)}%">порог ${pfMoney(B.threshold)}</span></div>
+   <div class="mut" style="margin-top:22px">${B.over>0?`Сверх порога: <b style="color:var(--ok)">${pfMoney(B.over)}</b> — с них считаются премии.`:`До порога: <b>${pfMoney(B.toThreshold)}</b> прибыли.`}</div></div>
+ </div>
+ <div class="card pfc pfch"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><div class="pft" style="margin:0">${mon[0].toUpperCase()+mon.slice(1)} по дням</div>
+  <div class="chips cn"><button class="st ${PFK==="revenue"?"on":""}" data-pfk="revenue">Выручка</button><button class="st ${PFK==="profit"?"on":""}" data-pfk="profit">Валовая прибыль</button></div></div>
+  <div class="pfleg"><span><i style="background:var(--ok)"></i>Факт</span>${M.planRevenue!=null?`<span><i class="dash"></i>План</span>`:""}</div>
+  <div class="pfcg"><div><div class="mut">Накопительно с 1-го числа</div><div class="pfcw" data-m="cum"></div></div><div><div class="mut">За каждый день${M.planRevenue!=null?" (темнее — план дня выполнен)":""}</div><div class="pfcw" data-m="day"></div></div></div>
+  <div class="pftip" hidden></div>
+  <details class="pftab"><summary class="mut">Таблица по дням</summary><table><tr><th>Число</th><th>Выручка</th><th>Валовая прибыль</th></tr>${(M.daily||[]).map(d=>`<tr><td>${d.day}</td><td>${pfMoney(d.revenue)}</td><td>${pfMoney(d.profit)}</td></tr>`).join("")}</table></details></div>
  ${r.goal?`<div class="mut" style="margin:6px 0 14px">Цель: ${esc(r.goal)}</div>`:""}`;
- $("#pfe").onclick=()=>planEdit(r.plan,planFact)};
+ $("#pfe").onclick=()=>planEdit(r.plan,planFact);
+ box.querySelectorAll("[data-pfk]").forEach(b=>b.onclick=()=>{PFK=b.dataset.pfk;draw()});
+ const charts=()=>{box.querySelectorAll(".pfcw").forEach(w=>w.innerHTML=pfChart(M,PFK,w.dataset.m,w.clientWidth));pfHover(box.querySelector(".pfch"),M,PFK)};charts();
+ clearTimeout(planFact.rt);window.onresize=()=>{clearTimeout(planFact.rt);planFact.rt=setTimeout(()=>{if($("#pf")&&box.querySelector(".pfcw"))charts()},200)}};
+ draw()};
 const planEdit=(P,done)=>{const ov=ovOpen(),box=ov.querySelector(".eo");const ms=Object.keys(P.months).sort();
  const mname=k=>new Date(k+"-15T12:00:00").toLocaleDateString("ru-RU",{month:"long",year:"numeric"});
  const draw=()=>{box.innerHTML=`<div style="display:flex;justify-content:space-between;gap:10px;align-items:center"><div style="font-weight:800;font-size:17px">План по месяцам</div><button class="btn ghost" id="ppx" aria-label="Закрыть">✕</button></div>
