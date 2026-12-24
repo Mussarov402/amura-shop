@@ -425,17 +425,16 @@ def planfact_view():
             planfact.save(request.get_json(silent=True) or {})
         except ValueError as e:
             return jsonify(ok=False, error=str(e)), 400
-    now = datetime.now(oh.ALMATY)
-    d0 = now.replace(hour=0, minute=0, second=0, microsecond=0)
-
-    def fact(a, b):                                 # сегодня — раз в минуту, прошедший день уже не меняется — раз в 6 часов
-        ttl = 60 if b > d0 else 21600
-        return oh.cached(f"pf:{_ms_time(a)}:{_ms_time(b)}", ttl, lambda: _gross(_profit_rows(a, b)))
-    try:
-        data = planfact.calc(now, fact)
-    except Exception as e:
-        return jsonify(ok=False, error="МойСклад не ответил: " + str(e)[:150], plan=planfact.conf()), 502
-    return jsonify(ok=True, plan=planfact.conf(), today0=d0.isoformat(), **data)
+    v = planfact.last()
+    stale = not v or v["data"].get("date") != datetime.now(oh.ALMATY).strftime("%Y-%m-%d")
+    if request.method == "PUT" or not v or request.args.get("fresh") == "1":
+        try:                                        # план поменяли или ещё ни разу не считали — сразу (прошедшие дни — из базы)
+            v = planfact.refresh()
+            stale = False
+        except Exception as e:
+            if not v:
+                return jsonify(ok=False, error="МойСклад не ответил: " + str(e)[:150], plan=planfact.conf()), 502
+    return jsonify(ok=True, plan=planfact.conf(), updatedAt=v["at"], stale=stale, **v["data"])
 
 
 MS_TZ = timezone(timedelta(hours=int(os.environ.get("MS_TZ_HOURS", "3"))))   # время в МойСклад — по Москве

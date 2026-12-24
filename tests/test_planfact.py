@@ -70,6 +70,31 @@ class PlanFact(unittest.TestCase):
                 planfact.save(bad)
 
 
+class Background(unittest.TestCase):
+    """Считается заранее: прошедшие дни хранятся, повторно спрашиваем МойСклад только за сегодня и 2 последних дня."""
+    def setUp(self):
+        with inbox.db() as d:
+            for k in (planfact.KEY, planfact.DAYS_KEY, planfact.LAST_KEY):
+                inbox.set_setting(d, k, "")
+
+    def test_days_kept_and_last_saved(self):
+        calls = []
+
+        def raw(a, b):
+            calls.append(a.day)
+            return {"sales": 1000, "profit": 100}
+        planfact.refresh(at(2027, 1, 10), raw=raw)
+        self.assertEqual(sorted(calls), list(range(1, 11)))
+        calls.clear()
+        out = planfact.refresh(at(2027, 1, 10, 16), raw=raw)
+        self.assertEqual(sorted(calls), [8, 9, 10])                          # 1–7 из базы, 8–9 перепроверка, 10 — сегодня
+        self.assertEqual(out["data"]["month"]["factRevenue"], 10000)
+        self.assertEqual(planfact.last()["data"]["date"], "2027-01-10")
+        calls.clear()
+        planfact.refresh(at(2027, 1, 10, 17), raw=raw, full=True)
+        self.assertEqual(len(calls), 10)                                     # раз в сутки — весь месяц заново
+
+
 class PlanFactApi(unittest.TestCase):
     def setUp(self):
         oh.ORDER_SECRET = b"x"
@@ -77,7 +102,8 @@ class PlanFactApi(unittest.TestCase):
         self.c = app.app.test_client()
         self.h = {"Authorization": "Bearer " + admin.make_admin_token()}
         with inbox.db() as d:
-            inbox.set_setting(d, planfact.KEY, "")
+            for k in (planfact.KEY, planfact.DAYS_KEY, planfact.LAST_KEY):
+                inbox.set_setting(d, k, "")
 
     def test_get_and_put(self):
         rows = [{"sellSum": 300000000, "returnSum": 0, "sellCostSum": 250000000, "returnCostSum": 0}]   # 3 000 000 ₸, прибыль 500 000
@@ -86,6 +112,11 @@ class PlanFactApi(unittest.TestCase):
             self.assertTrue(j["ok"])
             self.assertEqual((j["today"]["factRevenue"], j["today"]["factProfit"]), (3000000, 500000))
             self.assertIn("2027-01", j["plan"]["months"])
+            self.assertTrue(j["updatedAt"])
+        with mock.patch.object(admin, "_profit_rows", side_effect=RuntimeError("МС лежит")):
+            j2 = self.c.get("/admin/api/planfact", headers=self.h).get_json()   # сохранённое — сразу, без МойСклад
+            self.assertEqual((j2["ok"], j2["today"]["factRevenue"]), (True, 3000000))
+        with mock.patch.object(admin, "_profit_rows", return_value=rows):
             r = self.c.put("/admin/api/planfact", headers=self.h, json={"months": {"2027-01": {"revenue": "x"}}})
             self.assertEqual(r.status_code, 400)
         self.assertEqual(self.c.get("/admin/api/planfact").status_code, 401)
