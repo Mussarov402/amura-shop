@@ -46,7 +46,13 @@ class PlanFact(unittest.TestCase):
         self.assertEqual(m["planRevenueToDate"], round(57600000 / 31 * 10))
         self.assertEqual(m["daysLeft"], 21)
         self.assertEqual(m["needRevenuePerDay"], round((57600000 - 20000000) / 21))
-        self.assertEqual((r["bonus"]["over"], r["bonus"]["seller"], r["bonus"]["picker"]), (600000, 60000, 30000))
+        self.assertEqual((r["bonus"]["over"], r["bonus"]["seller"], r["bonus"]["picker"]), (600000, 24000, 12000))   # 4 % и 2 %
+        self.assertEqual((r["bonus"]["sellerPct"], r["bonus"]["pickerPct"]), (4, 2))
+
+    def test_old_rates_replaced(self):
+        with inbox.db() as d:                                     # план сохраняли со старыми ставками 10 % и 5 %
+            inbox.set_setting(d, planfact.KEY, '{"months": {}, "bonus": {"threshold": 6400000, "seller": 10, "picker": 5}}')
+        self.assertEqual((planfact.conf()["bonus"]["seller"], planfact.conf()["bonus"]["picker"]), (4, 2))
 
     def test_last_day_and_no_plan(self):
         fact = lambda a, b: {"sales": 0, "profit": 1000}
