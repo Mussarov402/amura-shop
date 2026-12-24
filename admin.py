@@ -415,6 +415,29 @@ def overview():
                    tgOk=bool(oh.BOT and oh.OWNER), sms=bool(oh.MOBIZON_KEY), wa=wa.configured())
 
 
+@bp.route("/admin/api/planfact", methods=["GET", "PUT"])
+@guard
+def planfact_view():
+    """План / факт на главной: сегодня, месяц с 1-го числа, премии. PUT — сохранить план (месяцы, премии)."""
+    import planfact
+    if request.method == "PUT":
+        try:
+            planfact.save(request.get_json(silent=True) or {})
+        except ValueError as e:
+            return jsonify(ok=False, error=str(e)), 400
+    now = datetime.now(oh.ALMATY)
+    d0 = now.replace(hour=0, minute=0, second=0, microsecond=0)
+
+    def fact(a, b):                                 # сегодняшнее — раз в минуту, месяц до сегодня — раз в 5 минут
+        ttl = 60 if b - a <= timedelta(days=1) else 300
+        return oh.cached(f"pf:{_ms_time(a)}:{_ms_time(b)}", ttl, lambda: _gross(_profit_rows(a, b)))
+    try:
+        data = planfact.calc(now, fact)
+    except Exception as e:
+        return jsonify(ok=False, error="МойСклад не ответил: " + str(e)[:150], plan=planfact.conf()), 502
+    return jsonify(ok=True, plan=planfact.conf(), today0=d0.isoformat(), **data)
+
+
 MS_TZ = timezone(timedelta(hours=int(os.environ.get("MS_TZ_HOURS", "3"))))   # время в МойСклад — по Москве
 
 
