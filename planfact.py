@@ -1,0 +1,120 @@
+"""План / факт на главной (владелец 24.12.2026): выручка и валовая прибыль за сегодня и с 1-го числа против плана,
+сколько продавать в день до конца месяца, премии продавца (Руфина) и сборщика.
+
+План по месяцам — в настройке plan_fact (правится в системе AMURA без кода). Дневной план = план месяца / дни плана
+(все дни месяца, включая выходные; у мая 2027 план на 1–15 число). Факт — отчёт МойСклад «Прибыльность по товарам»
+(отгрузки и розница минус возвраты, себестоимость — как в МойСклад), как в дашборде главной.
+Премии: продавец — 10 %, сборщик — 5 % от валовой прибыли месяца сверх порога (6 400 000 ₸).
+Цель плана — прирост капитала до 217 000 $ к 15.05.2027.
+"""
+import calendar
+import json
+from datetime import datetime, timedelta
+
+import inbox
+import order_hook as oh
+
+KEY = "plan_fact"
+# выручка за месяц (₸), валовая прибыль за месяц (₸), дней в плане (0 — весь месяц).
+# Январь и май — из плана владельца (254 516 и 374 668 ₸ прибыли в день); февраль–апрель — маржа по прямой от 13,7 % к 15 %:
+# владелец назвал только выручку этих месяцев, прибыль правится в «План / факт → Изменить план».
+DEFAULT = {
+    "months": {
+        "2027-01": {"revenue": 57600000, "profit": 7890000, "days": 0},
+        "2027-02": {"revenue": 63000000, "profit": 8840000, "days": 0},
+        "2027-03": {"revenue": 72200000, "profit": 10360000, "days": 0},
+        "2027-04": {"revenue": 72200000, "profit": 10600000, "days": 0},
+        "2027-05": {"revenue": 37500000, "profit": 5620020, "days": 15},
+    },
+    "bonus": {"threshold": 6400000, "seller": 10, "picker": 5, "sellerName": "Руфина", "pickerName": "Сборщик"},
+    "goal": "Прирост капитала до 217 000 $ к 15 мая 2027",
+}
+
+
+def conf():
+    try:
+        with inbox.db() as d:
+            v = json.loads(inbox.get_setting(d, KEY, "") or "null")
+    except ValueError:
+        v = None
+    if not isinstance(v, dict):
+        return json.loads(json.dumps(DEFAULT))
+    out = json.loads(json.dumps(DEFAULT))
+    out["months"] = v.get("months") if isinstance(v.get("months"), dict) else out["months"]
+    out["bonus"].update(v.get("bonus") or {})
+    out["goal"] = str(v.get("goal", out["goal"]))[:200]
+    return out
+
+
+def save(b):
+    """Проверка и запись плана: месяцы ГГГГ-ММ, суммы — целые ≥ 0, дни 0..31, проценты 0..100."""
+    months = {}
+    for k, m in (b.get("months") or {}).items():
+        if not (isinstance(k, str) and len(k) == 7 and k[4] == "-" and k[:4].isdigit() and k[5:].isdigit() and 1 <= int(k[5:]) <= 12):
+            raise ValueError(f"Месяц «{k}» — в виде ГГГГ-ММ")
+        try:
+            rev, pr, days = round(float(m.get("revenue") or 0)), round(float(m.get("profit") or 0)), int(m.get("days") or 0)
+        except (TypeError, ValueError, AttributeError):
+            raise ValueError(f"{k}: суммы — числа")
+        if rev < 0 or pr < 0 or not 0 <= days <= 31:
+            raise ValueError(f"{k}: суммы не меньше 0, дней — от 0 до 31")
+        months[k] = {"revenue": rev, "profit": pr, "days": days}
+    bo = b.get("bonus") or {}
+    try:
+        bonus = {"threshold": round(float(bo.get("threshold", 0))), "seller": float(bo.get("seller", 0)), "picker": float(bo.get("picker", 0)),
+                 "sellerName": str(bo.get("sellerName") or "Продавец")[:40], "pickerName": str(bo.get("pickerName") or "Сборщик")[:40]}
+    except (TypeError, ValueError):
+        raise ValueError("Премии: порог и проценты — числа")
+    if bonus["threshold"] < 0 or not (0 <= bonus["seller"] <= 100 and 0 <= bonus["picker"] <= 100):
+        raise ValueError("Премии: порог не меньше 0, проценты от 0 до 100")
+    v = {"months": months, "bonus": bonus, "goal": str(b.get("goal") or "")[:200]}
+    with inbox.db() as d:
+        inbox.set_setting(d, KEY, json.dumps(v, ensure_ascii=False))
+    return conf()
+
+
+def plan_day(c, day):
+    """План на день (выручка, прибыль) и план месяца; (None, …) — на этот месяц плана нет или день вне плана."""
+    m = c["months"].get(day.strftime("%Y-%m"))
+    if not m:
+        return None, None, 0
+    n = m.get("days") or calendar.monthrange(day.year, day.month)[1]
+    if day.day > n:
+        return None, m, n
+    return {"revenue": m["revenue"] / n, "profit": m["profit"] / n}, m, n
+
+
+def calc(now, fact):
+    """fact(a, b) → {"sales", "profit"} за [a, b). Всё, что показывает блок, — в целых тенге."""
+    c = conf()
+    d0 = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    m0 = d0.replace(day=1)
+    pd, pm, n = plan_day(c, d0)
+    pct = lambda f, p: round(f / p * 100) if p else None
+    out = {"date": d0.strftime("%Y-%m-%d"), "goal": c["goal"], "hasPlan": bool(pm),
+           "nextPlan": min((k for k in c["months"] if k > d0.strftime("%Y-%m")), default="")}
+    today = fact(d0, d0 + timedelta(days=1))
+    out["today"] = {"factRevenue": round(today["sales"]), "factProfit": round(today["profit"]),
+                    "planRevenue": round(pd["revenue"]) if pd else None, "planProfit": round(pd["profit"]) if pd else None}
+    out["today"]["pctRevenue"] = pct(today["sales"], pd and pd["revenue"])
+    out["today"]["pctProfit"] = pct(today["profit"], pd and pd["profit"])
+    month = fact(m0, d0 + timedelta(days=1))
+    mon = {"factRevenue": round(month["sales"]), "factProfit": round(month["profit"]), "daysInPlan": n, "day": d0.day}
+    if pm:
+        upto = min(d0.day, n)
+        mon.update(planRevenueToDate=round(pm["revenue"] / n * upto), planProfitToDate=round(pm["profit"] / n * upto),
+                   planRevenue=pm["revenue"], planProfit=pm["profit"])
+        mon["pctRevenue"] = pct(month["sales"], mon["planRevenueToDate"])
+        mon["pctProfit"] = pct(month["profit"], mon["planProfitToDate"])
+        left = max(n - d0.day, 0)                       # дней плана после сегодняшнего
+        mon["daysLeft"] = left
+        mon["needRevenuePerDay"] = round(max(pm["revenue"] - month["sales"], 0) / left) if left else round(max(pm["revenue"] - month["sales"], 0))
+        mon["needProfitPerDay"] = round(max(pm["profit"] - month["profit"], 0) / left) if left else round(max(pm["profit"] - month["profit"], 0))
+    out["month"] = mon
+    b = c["bonus"]
+    over = max(month["profit"] - b["threshold"], 0)
+    out["bonus"] = {"threshold": b["threshold"], "over": round(over), "seller": round(over * b["seller"] / 100),
+                    "picker": round(over * b["picker"] / 100), "sellerPct": b["seller"], "pickerPct": b["picker"],
+                    "sellerName": b["sellerName"], "pickerName": b["pickerName"],
+                    "toThreshold": round(max(b["threshold"] - month["profit"], 0))}
+    return out
