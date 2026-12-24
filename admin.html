@@ -807,13 +807,13 @@ const pfHover=(wrap,M,key)=>{const tip=wrap.querySelector(".pftip");wrap.querySe
  const out=()=>{tip.hidden=true;line.setAttribute("visibility","hidden")};
  svg.addEventListener("pointermove",move);svg.addEventListener("pointerdown",move);svg.addEventListener("pointerleave",out)})};
 let PFK="revenue";
-const planFact=async()=>{const box=$("#pf");if(!box)return;const n=nav;box.innerHTML='<div class="card pfc"><div class="mut">План / факт: загружаю из МойСклад…</div></div>';
- let r;try{r=await api("planfact")}catch(e){if(n===nav&&$("#pf"))box.innerHTML=`<div class="card pfc"><div class="b x" style="white-space:normal">План / факт: ${esc(e.message)}</div></div>`;return}
+const planFact=async(force)=>{const box=$("#pf");if(!box)return;const n=nav;
+ let r;try{r=await api("planfact"+(force?"?fresh=1":""))}catch(e){if(n===nav&&$("#pf"))box.innerHTML=`<div class="card pfc"><div class="b x" style="white-space:normal">План / факт: ${esc(e.message)}</div></div>`;return}
  if(n!==nav||!$("#pf"))return;const T=r.today,M=r.month,B=r.bonus;
  const row=(l,f,p,pc)=>`<div class="pfr"><div class="mut">${l}</div><div class="pfv"><b>${pfMoney(f)}</b>${pc!=null?`<span class="pfp" style="color:${pfTone(pc)}">${pc>=100?"▲":"▼"} ${pc}%</span>`:""}</div>${p!=null?`<div class="mut pfpl">план ${pfMoney(p)}</div>`:""}${pfBar(pc)}</div>`;
  const mon=new Date(r.date+"T12:00:00").toLocaleDateString("ru-RU",{month:"long"});
  const bmax=Math.max(B.threshold*1.5,(M.factProfit||0)*1.05,1),bpos=v=>Math.min(100,Math.max(0,v/bmax*100));
- const draw=()=>{box.innerHTML=`<div class="dbh" style="display:flex;justify-content:space-between;align-items:center;gap:8px">План / факт<button class="btn sm ghost" id="pfe">Изменить план</button></div>
+ const draw=()=>{box.innerHTML=`<div class="dbh" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><span>План / факт <span class="mut" style="font-size:13px;font-weight:400">обновлено ${r.updatedAt?new Date(r.updatedAt*1000).toLocaleString("ru-RU",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}):"—"}${r.stale?" · пересчитываю за сегодня":""}</span></span><span style="display:flex;gap:8px"><button class="btn sm ghost" id="pfu" aria-label="Обновить сейчас">↻</button><button class="btn sm ghost" id="pfe">Изменить план</button></span></div>
  ${r.hasPlan?"":`<div class="card pfc" style="margin-bottom:12px"><div class="mut">На ${mon} плана нет${r.nextPlan?" — план начинается с "+new Date(r.nextPlan+"-15T12:00:00").toLocaleDateString("ru-RU",{month:"long",year:"numeric"}):""}. Ниже — факт.</div></div>`}
  <div class="pfg">
   <div class="card pfc"><div class="pft">Сегодня</div><div class="pfhead">${pfRing(T.pctRevenue,"выручки")}<div>${row("Выручка",T.factRevenue,T.planRevenue,T.pctRevenue)}</div></div>${row("Валовая прибыль",T.factProfit,T.planProfit,T.pctProfit)}</div>
@@ -834,7 +834,7 @@ const planFact=async()=>{const box=$("#pf");if(!box)return;const n=nav;box.inner
   <div class="pftip" hidden></div>
   <details class="pftab"><summary class="mut">Таблица по дням</summary><table><tr><th>Число</th><th>Выручка</th><th>Валовая прибыль</th></tr>${(M.daily||[]).map(d=>`<tr><td>${d.day}</td><td>${pfMoney(d.revenue)}</td><td>${pfMoney(d.profit)}</td></tr>`).join("")}</table></details></div>
  ${r.goal?`<div class="mut" style="margin:6px 0 14px">Цель: ${esc(r.goal)}</div>`:""}`;
- $("#pfe").onclick=()=>planEdit(r.plan,planFact);
+ $("#pfe").onclick=()=>planEdit(r.plan,planFact);$("#pfu").onclick=e=>{e.target.disabled=true;e.target.textContent="…";planFact(true)};
  box.querySelectorAll("[data-pfk]").forEach(b=>b.onclick=()=>{PFK=b.dataset.pfk;draw()});
  const charts=()=>{box.querySelectorAll(".pfcw").forEach(w=>w.innerHTML=pfChart(M,PFK,w.dataset.m,w.clientWidth));pfHover(box.querySelector(".pfch"),M,PFK)};charts();
  clearTimeout(planFact.rt);window.onresize=()=>{clearTimeout(planFact.rt);planFact.rt=setTimeout(()=>{if($("#pf")&&box.querySelector(".pfcw"))charts()},200)}};

@@ -6,10 +6,19 @@
 (отгрузки и розница минус возвраты, себестоимость — как в МойСклад), как в дашборде главной.
 Премии: продавец — 10 %, сборщик — 5 % от валовой прибыли месяца сверх порога (6 400 000 ₸).
 Цель плана — прирост капитала до 217 000 $ к 15.05.2027.
+
+Считается заранее, в фоне (владелец 24.12.2026: «человек заходит в любое время и сразу видит готовые цифры»): раз в 3 минуты
+сервер пересчитывает блок и сохраняет итог (plan_fact_last); главная сразу показывает сохранённое со временем обновления.
+Факт прошедших дней хранится постоянно (plan_fact_days); последние 2 дня пересчитываются каждый раз (поздние правки
+документов), весь месяц — раз в сутки ночью.
 """
 import calendar
 import json
+import threading
+import time
 from datetime import datetime, timedelta
+
+import bg
 
 import inbox
 import order_hook as oh
@@ -126,3 +135,78 @@ def calc(now, fact):
                     "sellerName": b["sellerName"], "pickerName": b["pickerName"],
                     "toThreshold": round(max(b["threshold"] - month["profit"], 0))}
     return out
+
+
+DAYS_KEY, LAST_KEY, FULL_KEY = "plan_fact_days", "plan_fact_last", "plan_fact_full"
+EVERY = 180
+RECHECK_DAYS = 2                                    # прошедшие дни, которые всё равно пересчитываем: правки задним числом
+_lock = threading.Lock()
+
+
+def _get(key, default):
+    try:
+        with inbox.db() as d:
+            v = json.loads(inbox.get_setting(d, key, "") or "null")
+        return v if v is not None else default
+    except ValueError:
+        return default
+
+
+def _put(key, v):
+    with inbox.db() as d:
+        inbox.set_setting(d, key, json.dumps(v, ensure_ascii=False))
+
+
+def _ms_fact(a, b):
+    """Факт за [a, b) из МойСклад: отчёт «Прибыльность по товарам» — как в дашборде главной."""
+    import admin
+    return admin._gross(admin._profit_rows(a, b))
+
+
+def refresh(now=None, full=False, raw=None):
+    """Пересчитать блок и сохранить. Прошедшие дни — из базы (кроме последних RECHECK_DAYS и всех при full), сегодня — заново."""
+    raw = raw or _ms_fact
+    with _lock:
+        now = now or datetime.now(oh.ALMATY)
+        d0 = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        days = _get(DAYS_KEY, {})
+        fresh_from = d0 - timedelta(days=RECHECK_DAYS)
+
+        def fact(a, b):
+            if b > d0:                              # сегодня — всегда из МойСклад
+                return raw(a, b)
+            k = a.strftime("%Y-%m-%d")
+            if not full and a < fresh_from and k in days:
+                return days[k]
+            v = raw(a, b)
+            days[k] = {"sales": v["sales"], "profit": v["profit"]}
+            return v
+        data = calc(now, fact)
+        keep = (d0 - timedelta(days=400)).strftime("%Y-%m-%d")         # больше года не храним
+        _put(DAYS_KEY, {k: v for k, v in days.items() if k >= keep})
+        out = {"at": int(time.time()), "data": data}
+        _put(LAST_KEY, out)
+        return out
+
+
+def last():
+    v = _get(LAST_KEY, None)
+    return v if isinstance(v, dict) and v.get("data") else None
+
+
+def _loop():
+    time.sleep(20)
+    while True:
+        try:
+            now = datetime.now(oh.ALMATY)
+            full = now.hour >= 4 and _get(FULL_KEY, "") != now.strftime("%Y-%m-%d")   # раз в сутки — весь месяц заново
+            refresh(now, full=full)
+            if full:
+                _put(FULL_KEY, now.strftime("%Y-%m-%d"))
+        except Exception as e:
+            print("План / факт: фоновый пересчёт:", str(e)[:200], flush=True)
+        time.sleep(EVERY)
+
+
+def start():
+    bg.start(_loop, name="planfact")
