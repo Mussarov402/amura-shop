@@ -1439,8 +1439,15 @@ $("#qx").onclick = () => { $("#q").value = ""; qSync(); $("#q").focus(); if(st.q
   sync();
   const OUR = /^(www\.)?(opt\.)?amura\.kz$/i;
   const FORMATS = ["ean_13", "ean_8", "upc_a", "upc_e", "code_128", "qr_code"];
-  let box = null, stream = null, zx = null, timer = null, stop = true;
-  const release = () => { stop = true; clearTimeout(timer); try{ zx && zx.reset(); }catch{} zx = null; if(stream) stream.getTracks().forEach(t => t.stop()); stream = null; };
+  let box = null, session = null;
+  // Каждый запуск владеет своим видео, потоком, ZXing и таймерами. Поздний ответ старого запуска не трогает новый.
+  const dispose = s => {
+    clearTimeout(s.timer); clearTimeout(s.resultTimer);
+    try{ s.zx && s.zx.reset(); }catch{}
+    if(s.stream) s.stream.getTracks().forEach(t => t.stop());
+    s.stream = null; s.video.srcObject = null;
+  };
+  const release = () => { const s = session; session = null; if(s) dispose(s); };
   const close = () => { release(); if(box){ box.remove(); box = null; } document.removeEventListener("keydown", onKey); };
   const onKey = e => { if(e.key === "Escape") close(); };
   const msg = (t, sub) => { box.querySelector(".scan-m").innerHTML = esc(t) + (sub ? `<small>${esc(sub)}</small>` : ""); };
@@ -1464,32 +1471,41 @@ $("#qx").onclick = () => { $("#q").value = ""; qSync(); $("#q").focus(); if(st.q
     msg("Этого товара нет в каталоге AMURA", /^https?:/i.test(code) ? "Это ссылка не на наш сайт" : "Штрихкод " + code);
     box.querySelector(".scan-again").hidden = false;
   }
-  let last = "", lastAt = 0;
-  const hit = code => { const t = Date.now(); if(!code || stop || (code === last && t - lastAt < 1500)) return; last = code; lastAt = t;
-    try{ navigator.vibrate && navigator.vibrate(60); }catch{} box.classList.add("ok"); stop = true; setTimeout(() => found(code), 120); };
+  const hit = (s, code) => { if(!code || session !== s || s.hit) return; s.hit = true;
+    try{ navigator.vibrate && navigator.vibrate(60); }catch{} box.classList.add("ok");
+    s.resultTimer = setTimeout(() => { if(session === s) found(code); }, 120); };
   const loadZX = () => window.ZXing ? Promise.resolve() : new Promise((ok, no) => { const sc = document.createElement("script"); sc.src = "/vendor/zxing.min.js"; sc.onload = ok; sc.onerror = () => no(Error("load")); document.head.appendChild(sc); });
   async function start(){
-    const v = box.querySelector("video");
-    box.classList.remove("off", "ok"); box.querySelector(".scan-again").hidden = true; msg("Наведите на штрихкод на упаковке"); stop = false;
+    const old = box.querySelector("video"), v = old.cloneNode(false); old.replaceWith(v);
+    const s = session = { video: v, stream: null, zx: null, timer: null, resultTimer: null, hit: false };
+    box.classList.remove("off", "ok"); box.querySelector(".scan-again").hidden = true; msg("Наведите на штрихкод на упаковке");
     try{
       if(!md || !md.getUserMedia) throw Object.assign(Error("no camera"), { name: "NotFoundError" });
       let det = null;
       if("BarcodeDetector" in window){ try{ const sup = await BarcodeDetector.getSupportedFormats(); const f = FORMATS.filter(x => sup.includes(x)); if(f.includes("ean_13")) det = new BarcodeDetector({ formats: f }); }catch{} }
+      if(session !== s) return;
       if(det){
-        stream = await md.getUserMedia({ video: { facingMode: "environment", width: { ideal: 1280 } }, audio: false });
-        if(stop){ release(); return; }
-        v.srcObject = stream; await v.play();
-        const loop = async () => { if(stop) return; try{ const r = await det.detect(v); if(r[0]) hit(r[0].rawValue); }catch{} if(!stop) timer = setTimeout(loop, 150); };
+        s.stream = await md.getUserMedia({ video: { facingMode: "environment", width: { ideal: 1280 } }, audio: false });
+        if(session !== s){ dispose(s); return; }
+        v.srcObject = s.stream; await v.play();
+        if(session !== s) return;
+        const loop = async () => { if(session !== s || s.hit) return; try{ const r = await det.detect(v); if(r[0]) hit(s, r[0].rawValue); }catch{} if(session === s && !s.hit) s.timer = setTimeout(loop, 150); };
         loop(); return;
       }
-      msg("Включаю камеру…"); await loadZX(); if(stop || !box) return;
+      msg("Включаю камеру…"); await loadZX(); if(session !== s) return;
       const F = ZXing.BarcodeFormat, hints = new Map();
       hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS, [F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.CODE_128, F.QR_CODE]);
-      zx = new ZXing.BrowserMultiFormatReader(hints);
-      await zx.decodeFromConstraints({ video: { facingMode: "environment" }, audio: false }, v, r => { if(r) hit(r.getText()); });
-      stream = v.srcObject; if(!stop) msg("Наведите на штрихкод на упаковке");
+      // Получаем поток сами: ZXing не должен подключить камеру после закрытия окна во время запроса разрешения.
+      s.stream = await md.getUserMedia({ video: { facingMode: "environment" }, audio: false });
+      if(session !== s){ dispose(s); return; }
+      s.zx = new ZXing.BrowserMultiFormatReader(hints);
+      await s.zx.decodeFromStream(s.stream, v, r => { if(r) hit(s, r.getText()); });
+      // Видео тоже может начать воспроизведение с задержкой; сбрасываем только старый reader.
+      if(session !== s){ dispose(s); return; }
+      if(!s.hit) msg("Наведите на штрихкод на упаковке");
     }catch(e){
-      release(); if(!box) return; box.classList.add("off");
+      if(session !== s){ dispose(s); return; }
+      release(); box.classList.add("off");
       const n = (e && e.name) || "";
       if(/NotAllowed|Security|Permission/i.test(n)) msg("Разрешите доступ к камере", "В настройках браузера для этого сайта — или введите цифры штрихкода ниже");
       else if(/NotFound|Overconstrained|DevicesNotFound/i.test(n)) msg("Камера не найдена", "Введите цифры штрихкода ниже");
